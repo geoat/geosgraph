@@ -4,7 +4,7 @@ Run `npm ci` and `npm run dev` for local development. Run `npm run lint` and `np
 
 ## Articles
 
-The homepage shows the first story in app/stories.tsx. Each edition has a stable /articles/{slug}/{lang} URL. Add content/christmas-in-the-netherlands/en.md to enable English, then rebuild. Use a single # heading, a subtitle, and blank lines between paragraphs. Use ## for section titles. Use a Markdown image title for a caption. Place two or three images on consecutive lines without a blank line for a gallery, with the caption in the first title. To add a new article, register its metadata and create a matching content folder with ml.md.
+The homepage shows the first story in app/stories.tsx. Each edition has a stable /articles/{slug}/{lang} URL. Add content/christmas-in-the-netherlands/en.md to enable English, then rebuild. Use a single # heading, a subtitle, and blank lines between paragraphs. Use ## for section titles. Use a Markdown image title for a caption. Place two or three images on consecutive lines without a blank line for a gallery, with a separate title for each image. Alt text is the fallback caption. Numbers start at 1 for the cover and follow Markdown order. For verified places, use location for the cover and a locations map keyed by image path in app/stories.tsx. Omit unknown locations. To add a new article, register its metadata and create a matching content folder with ml.md.
 
 ## Future advertising
 

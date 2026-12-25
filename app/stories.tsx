@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ArrowUp, MapPin } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import type { Root } from "mdast";
 import { toString as markdownText } from "mdast-util-to-string";
 import Image from "next/image";
@@ -9,6 +9,7 @@ import readingTime from "reading-time";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { Gallery } from "./gallery";
 import { Reader } from "./reader";
 
 export const stories = [
@@ -19,6 +20,11 @@ export const stories = [
     portrait: "/christmas/pic-000.jpg",
     cover: "/christmas/pic-008.jpg",
     location: "Delft, Netherlands",
+    locations: {
+      "/christmas/pic-004.jpg": "Eindhoven",
+      "/christmas/pic-005.jpg": "Eindhoven",
+      "/christmas/pic-010.jpg": "Delft, Netherlands",
+    } as Record<string, string>,
     category: "Travel & Culture",
     caption: {
       ml: "ഡെൽഫ്റ്റിലെ ഒരു തെരുവിലെ അലങ്കാരങ്ങൾ",
@@ -86,7 +92,21 @@ export function metadataFor({
 function sectionLinks() {
   return (tree: Root) => {
     let index = 0;
+    // The cover is photo 1. Count gallery images in article order.
+    let nextPhoto = 2;
     for (const block of tree.children) {
+      if (block.type === "paragraph") {
+        const items = block.children.filter(
+          (item) => item.type !== "text" || item.value.trim(),
+        );
+        if (items.length && items.every((item) => item.type === "image")) {
+          block.data = {
+            ...block.data,
+            hProperties: { "data-start": nextPhoto },
+          };
+          nextPhoto += items.length;
+        }
+      }
       if (block.type === "heading" && block.depth === 2) {
         block.data = { ...block.data, hProperties: { id: `part-${index++}` } };
       }
@@ -145,20 +165,18 @@ export function Article({
         </>
       }
     >
-      <figure className="hero">
-        <Image
-          src={story.cover}
-          alt={story.caption[lang]}
-          width="1600"
-          height="900"
-          unoptimized
-          preload
-        />
-        <figcaption lang="en">
-          <MapPin size={16} />
-          {story.location}
-        </figcaption>
-      </figure>
+      <Gallery
+        cover
+        start={1}
+        photos={[
+          {
+            src: story.cover,
+            alt: story.caption[lang],
+            caption: story.caption[lang],
+            location: story.location,
+          },
+        ]}
+      />
       <div className="prose prose-stone dark:prose-invert">
         <Markdown
           remarkPlugins={[remarkGfm, sectionLinks]}
@@ -173,26 +191,23 @@ export function Article({
                 .filter((n) => n.type === "element" && n.tagName === "img");
               if (!images.length || images.length !== items.length)
                 return <p>{children}</p>;
-              const caption = String(images[0].properties.title ?? "");
+              const start = Number(
+                node?.properties["data-start"] ?? node?.properties.dataStart,
+              );
+              if (!start) return <p>{children}</p>;
               return (
-                <figure className="not-prose">
-                  <div className={`photos group${images.length}`}>
-                    {images.map((img) => {
-                      const src = String(img.properties.src);
-                      return (
-                        <Image
-                          key={src}
-                          src={src}
-                          unoptimized
-                          width={800}
-                          height={500}
-                          alt={String(img.properties.alt ?? "")}
-                        />
-                      );
-                    })}
-                  </div>
-                  {caption && <figcaption>{caption}</figcaption>}
-                </figure>
+                <Gallery
+                  start={start}
+                  photos={images.map(({ properties }) => {
+                    const src = String(properties.src);
+                    return {
+                      src,
+                      alt: String(properties.alt ?? ""),
+                      caption: String(properties.title ?? ""),
+                      location: story.locations?.[src],
+                    };
+                  })}
+                />
               );
             },
             table({ children }) {

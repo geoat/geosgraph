@@ -81,7 +81,7 @@ nav,
 footer,
 footer a,
 .category,
-.hero figcaption,
+.place,
 .brand {
   display: flex;
   align-items: center;
@@ -223,7 +223,7 @@ dialog button {
   border-radius: 12px;
   display: block;
 }
-.hero figcaption {
+.place {
   position: absolute;
   bottom: 20px;
   left: 22px;
@@ -234,7 +234,7 @@ dialog button {
   border-radius: 30px;
   padding: 8px 13px;
 }
-.hero svg {
+.place svg {
   width: 15px;
   height: 15px;
 }
@@ -283,20 +283,12 @@ h2 {
   min-height: 0;
   object-fit: cover;
 }
-.group3 img:nth-child(2) {
+.group3 .shot:nth-child(2) {
   grid-row: 2;
 }
-.group3 img:nth-child(3) {
+.group3 .shot:nth-child(3) {
   grid-column: 2;
   grid-row: 1 / 3;
-}
-.prose figcaption {
-  color: var(--muted);
-  font:
-    14px / 1.8 "Noto Sans Malayalam Variable",
-    sans-serif;
-  text-align: center;
-  margin-top: 12px;
 }
 footer {
   padding: 26px 0 45px;
@@ -413,7 +405,7 @@ input {
     aspect-ratio: 1.38;
     border-radius: 8px;
   }
-  .hero figcaption {
+  .place {
     bottom: 12px;
     left: 12px;
     font-size: 11px;
@@ -449,4 +441,148 @@ input {
 .group2 img,
 .group3 img {
   min-width: 0;
+}
+
+.shot,
+.shot:hover {
+  display: block;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+  background: var(--tint);
+}
+.shot:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -5px;
+}
+.shot img {
+  display: block;
+}
+.num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 23px;
+  height: 23px;
+  padding: 0 5px;
+  border-radius: 50px;
+  background: var(--tint);
+  color: var(--ink);
+  font:
+    600 12px / 1 Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.shot .num {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  color: white;
+  background: #101210cf;
+  box-shadow: 0 0 0 1px #ffffff66;
+}
+.gallery figcaption,
+.legend {
+  display: grid;
+  gap: 7px;
+}
+.gallery figcaption {
+  margin-top: 13px;
+}
+.legend {
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  font:
+    14px / 1.75 "Noto Sans Malayalam Variable",
+    sans-serif;
+  color: var(--muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.place {
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  text-align: left;
+  font:
+    13px / 1.25 Arial,
+    sans-serif;
+}
+.place svg {
+  flex-shrink: 0;
+}
+.gallery:not(.hero) .place {
+  bottom: 10px;
+  left: 10px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.hero .photos {
+  border-radius: 12px;
+}
+.viewer {
+  width: min(94vw, 1050px);
+  padding: 14px;
+  color: var(--ink);
+  background: var(--bg);
+  border: none;
+}
+.viewer::backdrop {
+  background: #080908e6;
+}
+body:has(.viewer[open]) {
+  overflow: hidden;
+}
+.viewer img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 65dvh;
+  object-fit: contain;
+}
+.viewer .place {
+  position: static;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 0 0 33px;
+}
+.viewer .legend {
+  margin-top: 14px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  font:
+    14px Arial,
+    sans-serif;
+}
+.toolbar button:last-child {
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .shot .num {
+    left: 8px;
+    top: 8px;
+  }
+  .gallery:not(.hero) .place {
+    bottom: 6px;
+    left: 5px;
+    padding: 4px 5px;
+    max-width: calc(100% - 10px);
+    font-size: 10px;
+    gap: 2px;
+  }
+  .gallery:not(.hero) .place svg {
+    width: 11px;
+  }
+  .legend {
+    font-size: 13px;
+  }
+  .group2 {
+    aspect-ratio: 1.55;
+    grid-template-columns: 1.65fr 1fr;
+  }
 }
