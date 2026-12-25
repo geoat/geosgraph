@@ -65,7 +65,7 @@ export function metadataFor({
   const origin = process.env.NEXT_PUBLIC_SITE_URL;
   const url = (p: string) => (origin ? new URL(p, origin).href : p);
   return {
-    title: `${title} | Geosgraph`,
+    title: `${title} | geosgraph`,
     description: subtitle,
     authors: [{ name: story.author[lang] }],
     alternates: {
@@ -208,7 +208,7 @@ export function Article({
         </Markdown>
       </div>
       <footer>
-        <a href="/">Geosgraph</a>
+        <a href="/">geosgraph</a>
         <a href="#top" lang="en">
           Back to top <ArrowUp size={15} />
         </a>

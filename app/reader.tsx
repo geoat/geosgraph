@@ -66,7 +66,7 @@ export function Reader({
       <header>
         <nav lang="en">
           <a className="brand" href="/">
-            Geosgraph
+            geosgraph
           </a>
           <div className="languages">
             {(["ml", "en"] as const).map((l) =>
