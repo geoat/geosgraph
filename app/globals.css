@@ -1,26 +1,441 @@
-@import "tailwindcss";
-
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+* {
+  box-sizing: border-box;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+body,
+h1,
+h2,
+h3,
+p,
+figure {
+  margin: 0;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+#top {
+  --bg: #fcfbf7;
+  --ink: #212720;
+  --muted: #656861;
+  --line: #deded5;
+  --accent: #b74623;
+  --tint: #eeede6;
+  --body: 19px;
+  --serif: "Noto Serif Malayalam Variable", serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-family: Arial, "Noto Sans Malayalam Variable", sans-serif;
+  min-height: 100vh;
+}
+#top.dark {
+  --bg: #191c1b;
+  --ink: #f4efe6;
+  --muted: #c0bbb2;
+  --line: #494c46;
+  --accent: #ff976d;
+  --tint: #343734;
+  color-scheme: dark;
+}
+a,
+button {
+  color: inherit;
+  text-decoration: none;
+}
+button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  min-width: 42px;
+  padding: 0;
+  border-radius: 50%;
+}
+button:disabled {
+  opacity: 0.35;
+}
+button:hover,
+a:hover {
+  color: var(--accent);
+}
+button:hover {
+  background: var(--tint);
+}
+svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+nav,
+.row,
+.author,
+.tools,
+.languages,
+footer,
+footer a,
+.category,
+.hero figcaption,
+.brand {
+  display: flex;
+  align-items: center;
+}
+nav {
+  height: 80px;
+  max-width: 1220px;
+  margin: auto;
+  padding: 0 5%;
+}
+.brand,
+footer a:first-child {
+  font:
+    650 34px / 1 "Newsreader Variable",
+    serif;
+  letter-spacing: -1.6px;
+}
+.brand {
+  margin-right: auto;
+  padding-top: 5px;
+  gap: 9px;
+}
+.brand:before {
+  content: "";
+  background: url("./icon.svg") center / contain no-repeat;
+  width: 35px;
+  height: 35px;
+  margin-top: -6px;
+}
+.languages {
+  font-size: 14px;
+  gap: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.languages span {
+  font-weight: 650;
+  color: var(--accent);
+}
+.languages span:lang(ml),
+.languages a:lang(ml) {
+  border-right: 1px solid var(--line);
+  padding-right: 13px;
+}
+.languages button {
+  border-radius: 0;
+}
+.languages button:hover {
+  background: none;
+}
+.theme {
+  margin-left: 21px;
+  border: 1px solid var(--line);
+}
+main {
+  width: min(1060px, 90%);
+  margin: auto;
+}
+.heading {
+  padding: 48px 0 30px;
+}
+.category {
+  font-size: 12px;
+  letter-spacing: 2.1px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  gap: 12px;
+}
+.category:before {
+  content: "";
+  width: 34px;
+  height: 2px;
+  background: currentColor;
+}
+h1,
+h2,
+.subtitle,
+.prose,
+.sample {
+  font-family: var(--serif);
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: clamp(29px, 3.55vw, 44px);
+  font-weight: 730;
+  line-height: 1.45;
+  letter-spacing: -0.03em;
+  margin: 19px 0 7px;
+  text-wrap: balance;
+}
+.subtitle {
+  font-size: clamp(21px, 2.1vw, 30px);
+  line-height: 1.6;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.row,
+footer {
+  justify-content: space-between;
+}
+.heading .row {
+  margin-top: 27px;
+}
+.author {
+  gap: 13px;
+  font-size: 16px;
+}
+.portrait {
+  border-radius: 50%;
+  object-fit: cover;
+}
+.meta {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 5px;
+  word-spacing: 1px;
+}
+.tools {
+  gap: 10px;
+}
+.tools button,
+dialog button {
+  border: 1px solid var(--line);
+}
+.tools button:nth-child(2) {
+  font:
+    21px Georgia,
+    serif;
+}
+.hero {
+  position: relative;
+}
+.hero img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2.23;
+  object-fit: cover;
+  border-radius: 12px;
+  display: block;
+}
+.hero figcaption {
+  position: absolute;
+  bottom: 20px;
+  left: 22px;
+  gap: 6px;
+  color: white;
+  font-size: 13px;
+  background: #13120fba;
+  border-radius: 30px;
+  padding: 8px 13px;
+}
+.hero svg {
+  width: 15px;
+  height: 15px;
+}
+.prose {
+  max-width: 742px;
+  margin: 42px auto 80px;
+}
+.prose p,
+.sample {
+  font-size: calc(var(--body) + var(--adjust));
+  line-height: 2;
+  margin: 0 0 1.4em;
+}
+h2 {
+  font-size: 1.7em;
+  margin: 2.1em 0 0.8em;
+  line-height: 1.6;
+  scroll-margin-top: 30px;
+}
+.prose figure {
+  margin: 36px 0;
+}
+.photos {
+  display: grid;
+  gap: 6px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.photos img {
+  width: 100%;
+  height: auto;
+}
+.group2,
+.group3 {
+  grid-template-columns: 2fr 1.1fr;
+}
+.group2 img,
+.group3 img {
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+.group3 img:nth-child(2) {
+  grid-row: 2;
+}
+.group3 img:nth-child(3) {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+.prose figcaption {
+  color: var(--muted);
+  font:
+    14px / 1.8 "Noto Sans Malayalam Variable",
+    sans-serif;
+  text-align: center;
+  margin-top: 12px;
+}
+footer {
+  padding: 26px 0 45px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+footer a {
+  gap: 6px;
+}
+footer a:first-child {
+  font-size: 26px;
+}
+dialog {
+  background: var(--bg);
+  color: var(--ink);
+  width: min(430px, 93%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  line-height: 1.7;
+}
+dialog::backdrop {
+  background: #12171175;
+}
+dialog .row:first-child {
+  margin-bottom: 20px;
+}
+dialog a {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+}
+dialog button:not([aria-label]),
+input {
+  border-radius: 8px;
+  padding: 9px 16px;
+}
+input {
+  width: 100%;
+  font-size: 16px;
+  border: 1px solid var(--line);
+}
+.copy {
+  gap: 10px;
+  margin-top: 12px;
+}
+@media (max-width: 720px) {
+  #top {
+    --body: 17px;
+  }
+  nav {
+    height: 64px;
+  }
+  .brand {
+    font-size: 25px;
+    gap: 5px;
+    letter-spacing: -1px;
+  }
+  .brand:before {
+    width: 26px;
+    height: 26px;
+  }
+  .languages {
+    gap: 8px;
+    font-size: 12px;
+  }
+  .languages span:lang(ml),
+  .languages a:lang(ml) {
+    padding-right: 8px;
+  }
+  .theme {
+    margin-left: 6px;
+    border: none;
+    min-width: 32px;
+  }
+  .heading {
+    padding: 31px 0 22px;
+  }
+  .category {
+    font-size: 10px;
+  }
+  h1 {
+    font-size: clamp(22px, 6vw, 35px);
+    margin: 16px 0 8px;
+    line-height: 1.55;
+  }
+  .subtitle {
+    font-size: 18px;
+    line-height: 1.7;
+  }
+  .heading .row {
+    margin-top: 21px;
+  }
+  .author {
+    font-size: 13px;
+    gap: 8px;
+  }
+  .portrait {
+    width: 36px;
+    height: 36px;
+  }
+  .meta {
+    font-size: 11px;
+    word-spacing: 0;
+  }
+  .tools {
+    gap: 1px;
+  }
+  .tools button {
+    min-width: 38px;
+    border: none;
+  }
+  .hero img {
+    aspect-ratio: 1.38;
+    border-radius: 8px;
+  }
+  .hero figcaption {
+    bottom: 12px;
+    left: 12px;
+    font-size: 11px;
+    padding: 6px 9px;
+  }
+  .prose {
+    margin: 27px auto 50px;
+  }
+  h2 {
+    font-size: 22px;
   }
 }
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (max-width: 370px) {
+  .brand:before {
+    display: none;
+  }
+  .portrait {
+    display: none;
+  }
+  .tools button {
+    min-width: 34px;
+  }
+}
+.group3 {
+  aspect-ratio: 1.26;
+  grid-template-rows: 46fr 54fr;
+}
+.group2 {
+  aspect-ratio: 1.2;
+  grid-template-columns: 2fr 0.9fr;
+  grid-template-rows: minmax(0, 1fr);
+}
+.group2 img,
+.group3 img {
+  min-width: 0;
 }

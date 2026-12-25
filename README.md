@@ -1,46 +1,11 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Geosgraph
 
-## Getting Started
+Run `npm ci` and `npm run dev` for local development. Run `npm run lint` and `npm run build:worker` before publishing. After Cloudflare login, use `npm run deploy` to publish the static export. Set NEXT_PUBLIC_SITE_URL to the permanent HTTPS origin at build time for absolute sharing metadata.
 
-First, run the development server:
+## Articles
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+The homepage shows the first story in app/stories.tsx. Each edition has a stable /articles/{slug}/{lang} URL. Add content/christmas-in-the-netherlands/en.md to enable English, then rebuild. Use a single # heading, a subtitle, and blank lines between paragraphs. Use ## for section titles. Follow each standalone Markdown image with a caption paragraph. The two photo groups are defined in app/stories.tsx. To add a new article, register its metadata and create a matching content folder with ml.md.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Future advertising
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
-## Cloudflare Workers
-
-Run `npm ci` and `npx wrangler login` before your first deployment.
-Run `npm run deploy` to build the static site in `out/` and publish it
-to the `geosgraph` Worker. Use `npm run preview` to test locally.
-
-The Worker serves static files. Server-side features will require a
-different deployment configuration. The regular `npm run build` and
-`npm start` commands still use the Next.js server.
+No advertising or tracking scripts are loaded. The article renderer separates section headings from text and figures. A future placement can go between sections, with reserved height for each screen size to prevent layout shifts. Check language eligibility, privacy disclosures and consent requirements before enabling ads.
