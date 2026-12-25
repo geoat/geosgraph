@@ -1,3 +1,8 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source inline("prose prose-stone dark:prose-invert");
+@plugin "@tailwindcss/typography";
+@custom-variant dark (&:where(.dark, .dark *));
 * {
   box-sizing: border-box;
 }
@@ -233,18 +238,24 @@ dialog button {
   width: 15px;
   height: 15px;
 }
+.table-scroll {
+  overflow-x: auto;
+}
 .prose {
+  --tw-prose-links: var(--accent);
+  color: var(--ink);
+  font-size: calc(var(--body) + var(--adjust));
+  line-height: 2;
   max-width: 742px;
   margin: 42px auto 80px;
 }
-.prose p,
 .sample {
   font-size: calc(var(--body) + var(--adjust));
   line-height: 2;
   margin: 0 0 1.4em;
 }
 h2 {
-  font-size: 1.7em;
+  font-size: 1.48em;
   margin: 2.1em 0 0.8em;
   line-height: 1.6;
   scroll-margin-top: 30px;
