@@ -586,3 +586,27 @@ body:has(.viewer[open]) {
     grid-template-columns: 1.65fr 1fr;
   }
 }
+.photo-credit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font:
+    13px / 1.6 Arial,
+    "Noto Sans Malayalam Variable",
+    sans-serif;
+  color: var(--muted);
+}
+.photo-credit svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--accent);
+}
+.photo-credit strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.gallery figcaption:has(.photo-credit) {
+  row-gap: 14px;
+}

@@ -21,6 +21,16 @@ export const stories = [
     portrait: "/christmas/pic-000.jpg",
     cover: "/christmas/pic-008.jpg",
     location: "Delft, Netherlands",
+    credits: {
+      "/christmas/pic-008.jpg": "Nitin P Prasad",
+      "/christmas/pic-001.jpg": "Rahul Prasad",
+      "/christmas/pic-002.jpg": "Rahul Prasad",
+      "/christmas/pic-003.jpg": "Arun Geo Thomas",
+      "/christmas/pic-004.jpg": "Arun Geo Thomas",
+      "/christmas/pic-005.jpg": "Arun Geo Thomas",
+      "/christmas/pic-009.jpg": "Internet",
+      "/christmas/pic-010.jpg": "Arun Geo Thomas",
+    } as Record<string, string>,
     locations: {
       "/christmas/pic-004.jpg": "Eindhoven",
       "/christmas/pic-005.jpg": "Eindhoven",
@@ -171,6 +181,7 @@ export function Article({
       }
     >
       <Gallery
+        lang={lang}
         cover
         start={1}
         photos={[
@@ -179,6 +190,7 @@ export function Article({
             alt: story.caption[lang],
             caption: story.caption[lang],
             location: story.location,
+            credit: story.credits?.[story.cover],
           },
         ]}
       />
@@ -202,6 +214,7 @@ export function Article({
               if (!start) return <p>{children}</p>;
               return (
                 <Gallery
+                  lang={lang}
                   start={start}
                   photos={images.map(({ properties }) => {
                     const src = String(properties.src);
@@ -210,6 +223,7 @@ export function Article({
                       alt: String(properties.alt ?? ""),
                       caption: String(properties.title ?? ""),
                       location: story.locations?.[src],
+                      credit: story.credits?.[src],
                     };
                   })}
                 />

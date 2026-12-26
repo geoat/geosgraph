@@ -1,9 +1,33 @@
 "use client";
-import { ChevronLeft, ChevronRight, MapPin, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, MapPin, X } from "lucide-react";
 import Image from "next/image";
 import { useRef, useState } from "react";
 
-type Photo = { src: string; alt: string; caption: string; location?: string };
+import type { Language } from "./stories";
+
+type Photo = {
+  credit?: string;
+  src: string;
+  alt: string;
+  caption: string;
+  location?: string;
+};
+function Caption({ photo, lang }: { photo: Photo; lang: Language }) {
+  return (
+    <span>
+      {photo.caption || photo.alt}
+      {photo.credit && (
+        <span className="photo-credit">
+          <Camera aria-hidden="true" size={15} />
+          <span>
+            {lang === "ml" ? "കടപ്പാട്" : "Photo courtesy"}:{" "}
+            <strong lang="en">{photo.credit}</strong>
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
 function Place({ name }: { name?: string }) {
   return name ? (
     <span className="place" lang="en">
@@ -13,10 +37,12 @@ function Place({ name }: { name?: string }) {
   ) : null;
 }
 export function Gallery({
+  lang,
   photos,
   start,
   cover = false,
 }: {
+  lang: Language;
   photos: Photo[];
   start: number;
   cover?: boolean;
@@ -61,7 +87,7 @@ export function Gallery({
         {photos.map((photo, i) => (
           <span className="legend" key={photo.src}>
             <span className="num">{start + i}</span>
-            {photo.caption || photo.alt}
+            <Caption photo={photo} lang={lang} />
           </span>
         ))}
       </figcaption>
@@ -115,7 +141,7 @@ export function Gallery({
           />
           <span className="legend">
             <span className="num">{start + active}</span>
-            {current.caption || current.alt}
+            <Caption photo={current} lang={lang} />
           </span>
           <Place name={current.location} />
         </div>
