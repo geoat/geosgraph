@@ -60,7 +60,9 @@
       };
       dashboard(rows, response.headers.get("Date"));
       $("#login").hidden = true;
-      $("section").hidden = signout.hidden = false;
+      $("#admin-content").hidden = signout.hidden = false;
+      statusLine.hidden = true;
+      window.setupAudioAdmin();
       setTimeout(clearReport, 900000);
     } catch {
       statusLine.textContent = "Statistics unavailable. Please try again.";
@@ -171,7 +173,7 @@
           table.get(key)[k] += r[k];
         }
       }
-      statusLine.textContent =
+      $("#stats-status").textContent =
         short(days[0]) +
         (days.length > 1 ? ` – ${short(days.at(-1))}` : "") +
         " · UTC · Select a metric to update both charts.";

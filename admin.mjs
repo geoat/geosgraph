@@ -2,7 +2,7 @@ export function adminPage(id, preview = false) {
   const ready = /^[\w-]+\.apps\.googleusercontent\.com$/.test(id);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reading statistics | geosgraph</title>
+<title>Admin | geosgraph</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fbfaf6;color:#24271f;font:16px/1.55 system-ui}
 main{max-width:1080px;margin:auto;padding:32px 5%}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dedcd5;padding-bottom:18px}
@@ -18,6 +18,19 @@ th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere;width:45%}
 small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#606357}
 
 [hidden]{display:none!important}
+.tabs{display:flex;gap:8px;margin:22px 0;border-bottom:1px solid #dedcd5}
+.tabs button{font:600 16px system-ui;border:0;border-bottom:3px solid transparent;border-radius:0;padding:12px 18px}
+.tabs button[aria-selected=true]{border-bottom-color:#a54726;color:#a54726}
+.audio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.audio-grid article{min-width:0}
+#audio-panel textarea{width:100%;resize:vertical;min-height:180px;background:#fbfaf6;border:1px solid #dedcd5;padding:12px;border-radius:8px;color:inherit;font:inherit}
+#audio-panel audio{width:100%;margin-top:16px}
+#audio-panel input[type=file]{max-width:100%;font:inherit;margin-top:8px}
+.audio-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#audio-panel label{display:block}
+#stats-status{margin:0 0 16px}
+@media(max-width:720px){.audio-grid{grid-template-columns:1fr}}
+
 h2{font:24px Georgia;margin:0 0 12px}
 form,.charts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:12px;align-items:end}
 label{color:#55594c;font-size:13px;font-weight:600}
@@ -42,14 +55,20 @@ summary{cursor:pointer;font-weight:600;padding:10px 0}
 @media(max-width:720px){form{grid-template-columns:repeat(2,minmax(0,1fr))}.charts{grid-template-columns:1fr}article{padding:14px}form button{grid-column:span 2}th,td{font-size:12px}strong{font-size:25px}}
 </style></head>
 <body><main><header><a href="/">geosgraph</a><button type="button" hidden>Sign out</button></header>
-<h1>Reading statistics</h1>
+<h1>Admin</h1>
 ${preview ? "<p><b>Preview</b> · Only visits to this preview are counted here.</p>" : ""}
 <p role="status">${ready ? "Sign in with the administrator Google account." : "Google sign-in is awaiting configuration."}</p>
 ${
   ready
     ? `<div id="login"><div id="g_id_onload" data-client_id="${id}" data-callback="showReport" data-auto_prompt="false"></div>
 <div class="g_id_signin" data-type="standard"></div></div>
-<section hidden>
+<div id="admin-content" hidden>
+<nav class="tabs" role="tablist" aria-label="Admin sections">
+<button type="button" role="tab" id="stats-tab" aria-controls="stats-panel" aria-selected="true">Statistics</button>
+<button type="button" role="tab" id="audio-tab" aria-controls="audio-panel" aria-selected="false" tabindex="-1">Audio</button>
+</nav>
+<section id="stats-panel" role="tabpanel" aria-labelledby="stats-tab">
+<p id="stats-status"></p>
 <div style="margin-bottom:20px"><label style="display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:15px"><input type="checkbox" id="exclude" style="width:20px;height:20px;accent-color:#a54726">Exclude my visits in this browser</label>
 <small id="preference" aria-live="polite"></small></div>
 <form>
@@ -74,7 +93,38 @@ ${
 </details>
 <footer>Dates use UTC. Locations are approximate. Unknown includes visits before location tracking began and visits without location data. A read means 30 visible seconds. A finish also requires reaching 90% of the article. Reloads count separately.</footer>
 </section>
-<script src="/reading-report.js?v=2"></script><script src="https://accounts.google.com/gsi/client" async></script>`
+<section id="audio-panel" role="tabpanel" aria-labelledby="audio-tab" hidden>
+<h2>Article narration</h2>
+<label>Article<select id="audio-story"><option value="/2026/christmas-netherlands/ml">Christmas in the Netherlands · Malayalam</option></select></label>
+<p id="narration-status" role="status">Open this tab to prepare the narration text.</p>
+<div class="audio-grid">
+<article>
+<h2>Narration script</h2>
+<p>Extract the article's title, subtitle and text for translation or text-to-speech.</p>
+<label for="narration">Editable narration text</label>
+<textarea id="narration" lang="ml" spellcheck="false" disabled></textarea>
+<div class="audio-actions"><button type="button" id="copy-script" disabled>Copy text</button><button type="button" id="download-script" disabled>Download text</button></div>
+<small id="script-notice" aria-live="polite"></small>
+</article>
+<article>
+<h2>Voice preview</h2>
+<p>Try a short sample using a Malayalam voice installed on this device.</p>
+<label>Local voice<select id="local-voice" disabled></select></label>
+<div class="audio-actions"><button id="speak" type="button" disabled>Play sample</button><button id="stop-speech" type="button" disabled>Stop</button></div>
+<small id="voice-notice" aria-live="polite"></small>
+<hr style="border:0;border-top:1px solid #dedcd5;margin:24px 0">
+<h2>Listen to an audio file</h2>
+<p>Select a recording or generated MP3 to audition privately on this device.</p>
+<label for="audio-file">Audio file</label>
+<input id="audio-file" type="file" accept="audio/*">
+<audio id="audition" controls hidden preload="metadata"></audio>
+<small id="file-notice" aria-live="polite">Files stay on your device. Publishing and cloud voice generation will be added next.</small>
+</article>
+</div>
+</section>
+</div>
+<script src="/audio-admin.js?v=1"></script>
+<script src="/reading-report.js?v=3"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
 </main></body></html>`;

@@ -69,3 +69,10 @@ build:worker locally. Check the bundle with npx wrangler deploy --dry-run.
 Use npm run preview:local for local testing. After wrangler login, run
 npm run preview from develop to publish a branch preview. Open the URL
 reported by Cloudflare and check / and /2026/christmas-netherlands/ml.
+
+The admin dashboard has Statistics and Audio tabs. Audio extracts narration
+text from the rendered Malayalam article, omitting galleries and controls.
+The script can be edited locally, copied or downloaded. Voice samples use
+only installed Malayalam voices reported by the browser. Local audio
+audition uses a temporary browser URL. No file is uploaded or published,
+and no external speech service is enabled.
