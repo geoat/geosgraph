@@ -25,7 +25,7 @@ in statistics.mjs. The report shows the most recent 30 days.
 
 For /admin, create a Google Identity Services Web application with
 https://geosgraph.org as an authorized JavaScript origin. Set GOOGLE_CLIENT_ID
-as a Cloudflare Worker secret (to persist across Wrangler deploys).
+in the vars section of wrangler.jsonc.
 Only the public client ID is needed. The Worker verifies the Google signature,
 issuer, audience, lifetime and verified email against the owner digest.
 No Google credentials are stored in the database. Without configuration the

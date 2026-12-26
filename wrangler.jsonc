@@ -4,6 +4,9 @@
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
   "main": "worker.mjs",
+  "vars": {
+    "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
+  },
   "durable_objects": {
     "bindings": [{ "name": "READS", "class_name": "ReadCounts" }]
   },
