@@ -1,7 +1,9 @@
 import { useEffect } from "react";
+import { isAdminAudioPreview } from "./admin-audio-preview";
 
 export function useReads(path: string) {
   useEffect(() => {
+    if (isAdminAudioPreview()) return;
     const article = document.querySelector(".prose");
     if (!article) return;
     let visibleMs = 0;

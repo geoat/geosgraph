@@ -154,6 +154,43 @@ export class NarrationStore {
           ? { ...draft, generated: this.count(draft.version) }
           : null,
       });
+    // Draft audio is served only via authenticated POSTs forwarded by statsRoute.
+    if (action === "preview-manifest") {
+      if (!draft || this.count(draft.version) !== draft.segments.length)
+        return json({ error: "Complete the draft before previewing it." }, 409);
+      return json({
+        version: draft.version,
+        segments: draft.segments.map((s) => s.source),
+      });
+    }
+    if (action === "preview-clip") {
+      if (!draft || draft.version !== data.version)
+        return json({ error: "Draft no longer available" }, 409);
+      if (
+        !Number.isInteger(data.index) ||
+        data.index < 0 ||
+        data.index >= draft.segments.length
+      )
+        return json({ error: "Invalid clip" }, 404);
+      const row = this.sql
+        .exec(
+          "SELECT mp3 FROM narration_clips WHERE version=? AND idx=?",
+          draft.version,
+          data.index,
+        )
+        .toArray()[0];
+      if (!row) return json({ error: "Clip not ready" }, 404);
+      return new Response(
+        Uint8Array.from(atob(row.mp3), (c) => c.charCodeAt(0)),
+        {
+          headers: {
+            "Content-Type": "audio/mpeg",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        },
+      );
+    }
     if (this.pending)
       return json(
         { error: "Generation is already running. Try again shortly." },

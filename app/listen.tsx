@@ -7,8 +7,10 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isAdminAudioPreview } from "./admin-audio-preview";
 
+type Preview = { mode: "local" | "published" | "draft"; credential?: string };
 type Manifest = { version: string; segments: string[] };
 const labels = {
   ml: {
@@ -30,6 +32,8 @@ const labels = {
 };
 export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
   const copy = labels[lang];
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [awaitingPreview, setAwaitingPreview] = useState(false);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [manifest, setManifest] = useState<Manifest | null>(null);
@@ -42,6 +46,36 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
   const [error, setError] = useState("");
   const segments = useRef<HTMLElement[]>([]);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const objectUrl = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isAdminAudioPreview()) return;
+    setAwaitingPreview(true);
+    function receive(event: MessageEvent) {
+      if (
+        event.origin !== location.origin ||
+        event.source !== window.parent ||
+        event.data?.type !== "geosgraph-audio-preview-config" ||
+        !["local", "draft", "published"].includes(event.data.mode) ||
+        (event.data.mode === "draft" &&
+          typeof event.data.credential !== "string")
+      )
+        return;
+      setPreview({ mode: event.data.mode, credential: event.data.credential });
+      setAwaitingPreview(false);
+    }
+    window.addEventListener("message", receive);
+    window.parent.postMessage(
+      { type: "geosgraph-audio-preview-ready" },
+      location.origin,
+    );
+    return () => window.removeEventListener("message", receive);
+  }, []);
+  const clearClip = useCallback(() => {
+    if (objectUrl.current) {
+      URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = null;
+    }
+  }, []);
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   const active = useRef(false);
   const position = useRef(0);
@@ -73,15 +107,20 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     return () =>
       window.speechSynthesis?.removeEventListener("voiceschanged", update);
   }, [open, lang]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const cleanup = () => {
       generation.current++;
       audio.current?.pause();
+      clearClip();
       if (utterance.current) window.speechSynthesis?.cancel();
       for (const el of segments.current) el.classList.remove("reading-now");
-    },
-    [],
-  );
+    };
+    window.addEventListener("pagehide", cleanup);
+    return () => {
+      window.removeEventListener("pagehide", cleanup);
+      cleanup();
+    };
+  }, [clearClip]);
   const clipUrl = (m: Manifest, i: number) =>
     "/api/audio?" +
     new URLSearchParams({
@@ -90,6 +129,17 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       version: m.version,
       index: String(i),
     });
+  function draftRequest(action: string, data = {}) {
+    return fetch(`/api/audio?${new URLSearchParams({ action, path })}`, {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${preview?.credential}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+  }
   async function show() {
     setOpen(true);
     setLoading(true);
@@ -113,7 +163,8 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     setTotal(segments.current.length);
     let saved = 0;
     try {
-      saved = Number(localStorage.getItem(`audio-position:${path}`)) || 0;
+      if (!preview)
+        saved = Number(localStorage.getItem(`audio-position:${path}`)) || 0;
     } catch {}
     position.current = Math.min(
       Math.max(0, Math.floor(saved)),
@@ -121,9 +172,17 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     );
     setIndex(position.current);
     try {
-      const response = await fetch(
-        `/api/audio?${new URLSearchParams({ action: "manifest", path })}`,
-      );
+      if (preview?.mode === "local") {
+        setManifest(null);
+        setLoading(false);
+        return;
+      }
+      const response =
+        preview?.mode === "draft"
+          ? await draftRequest("preview-manifest")
+          : await fetch(
+              `/api/audio?${new URLSearchParams({ action: "manifest", path })}`,
+            );
       if (response.ok) {
         const value: Manifest = await response.json();
         if (
@@ -133,10 +192,24 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
           )
         )
           setManifest(value);
-        else setManifest(null);
-      } else setManifest(null);
+        else {
+          setManifest(null);
+          if (preview)
+            setError(
+              "Audio does not match the current article. Regenerate the draft.",
+            );
+        }
+      } else {
+        setManifest(null);
+        if (preview)
+          setError(
+            "Narration unavailable. Check draft status or sign in again.",
+          );
+      }
     } catch {
       setManifest(null);
+      if (preview)
+        setError("Narration unavailable. Try reopening the preview.");
     }
     setLoading(false);
   }
@@ -148,13 +221,14 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     if (followRef.current)
       el.scrollIntoView({ block: "center", behavior: "smooth" });
     try {
-      localStorage.setItem(`audio-position:${path}`, String(i));
+      if (!preview) localStorage.setItem(`audio-position:${path}`, String(i));
     } catch {}
   }
   function stop() {
     generation.current++;
     active.current = false;
     audio.current?.pause();
+    clearClip();
     if (utterance.current) {
       window.speechSynthesis?.cancel();
       utterance.current = null;
@@ -168,7 +242,7 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       setIndex(0);
       for (const el of segments.current) el.classList.remove("reading-now");
       try {
-        localStorage.removeItem(`audio-position:${path}`);
+        if (!preview) localStorage.removeItem(`audio-position:${path}`);
       } catch {}
       return;
     }
@@ -197,9 +271,25 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       audio.current = a;
       a.onended = next;
       a.onerror = failed;
-      a.src = clipUrl(manifest, i);
-      a.playbackRate = speedRef.current;
-      void a.play().catch(failed);
+      const start = (src: string) => {
+        a.src = src;
+        a.playbackRate = speedRef.current;
+        void a.play().catch(failed);
+      };
+      if (preview?.mode === "draft") {
+        void draftRequest("preview-clip", {
+          version: manifest.version,
+          index: i,
+        })
+          .then(async (response) => {
+            if (!response.ok) throw Error();
+            const blob = await response.blob();
+            if (generation.current !== run || !active.current) return;
+            objectUrl.current = URL.createObjectURL(blob);
+            start(objectUrl.current);
+          })
+          .catch(failed);
+      } else start(clipUrl(manifest, i));
     } else if (voice) {
       const u = new SpeechSynthesisUtterance(
         segments.current[i].textContent?.trim() ?? "",
@@ -215,7 +305,9 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
   }
   function toggle() {
     if (playing) {
-      if (manifest && audio.current) {
+      if (preview?.mode === "draft" && !objectUrl.current) {
+        stop();
+      } else if (manifest && audio.current) {
         audio.current.pause();
         setPlaying(false);
       } else if (utterance.current) {
@@ -255,6 +347,7 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       <button
         type="button"
         className="listen-launch"
+        disabled={awaitingPreview}
         onClick={() => void show()}
       >
         <Headphones size={19} />
@@ -270,14 +363,20 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       <div className="listen-top">
         <span>
           <Headphones size={18} />
-          {loading ? "Loading…" : manifest ? copy.recorded : copy.local}
+          {loading
+            ? "Loading…"
+            : manifest
+              ? preview?.mode === "draft"
+                ? "Private draft"
+                : copy.recorded
+              : copy.local}
         </span>
         <button type="button" onClick={close} aria-label="Close audio">
           <X size={20} />
         </button>
       </div>
       {!loading &&
-        (manifest || voice ? (
+        (manifest || (voice && (!preview || preview.mode === "local")) ? (
           <>
             <div className="listen-controls">
               <button
@@ -350,7 +449,11 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
             </label>
           </>
         ) : (
-          <p lang={lang}>{copy.noVoice}</p>
+          <p lang={lang}>
+            {preview && preview.mode !== "local"
+              ? "No matching saved narration."
+              : copy.noVoice}
+          </p>
         ))}
       {error && <output>{error}</output>}
     </section>

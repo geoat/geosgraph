@@ -29,6 +29,10 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 .audio-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 #audio-panel label{display:block}
 #stats-status{margin:0 0 16px}
+#sync-preview{margin:20px 0}
+#preview-frame{display:block;width:100%;height:min(78vh,900px);min-height:450px;border:1px solid #dedcd5;border-radius:10px;background:#fbfaf6}
+.preview-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:12px 0}
+.preview-controls label{flex:1;min-width:160px}
 @media(max-width:720px){.audio-grid{grid-template-columns:1fr}}
 
 h2{font:24px Georgia;margin:0 0 12px}
@@ -97,6 +101,17 @@ ${
 <h2>Article narration</h2>
 <label>Article<select id="audio-story"><option value="/2026/christmas-netherlands/ml">Christmas in the Netherlands · Malayalam</option></select></label>
 <p id="narration-status" role="status">Open this tab to prepare the narration text.</p>
+<article id="sync-preview">
+<h2>Synchronized article preview</h2>
+<p>Test the actual reader and follow the highlighted text. Draft playback is private and does not count toward reading statistics.</p>
+<div class="preview-controls">
+<label>Playback source<select id="preview-source"><option value="local">Device voice (free)</option><option value="draft" disabled>Generated draft</option><option value="published" disabled>Published narration</option></select></label>
+<button id="open-preview" type="button" disabled>Open preview</button>
+<button id="close-preview" type="button" hidden>Close preview</button>
+</div>
+<small id="preview-notice" aria-live="polite"></small>
+<iframe id="preview-frame" title="Synchronized article preview" hidden></iframe>
+</article>
 <div class="audio-grid">
 <article>
 <h2>Narration script</h2>
@@ -132,7 +147,7 @@ ${
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=2"></script>
+<script src="/audio-admin.js?v=3"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

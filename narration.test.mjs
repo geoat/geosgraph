@@ -44,7 +44,26 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     (await route("clip", null, `&version=${version}&index=0`)).status,
     404,
   );
+  assert.equal((await route("preview-manifest", {})).status, 409);
+  assert.equal(
+    (await route("preview-clip", { version, index: 1 })).status,
+    404,
+  );
+  assert.equal(
+    (await route("preview-clip", { version, index: 0 })).status,
+    200,
+  );
+  assert.equal(
+    (await route("preview-clip", null, `&version=${version}&index=0`)).status,
+    404,
+  );
   await route("generate", { version, index: 1 });
+  const preview = await (await route("preview-manifest", {})).json();
+  assert.deepEqual(preview.segments, ["Heading", "Original"]);
+  const privateClip = await route("preview-clip", { version, index: 0 });
+  assert.equal(privateClip.headers.get("cache-control"), "private, no-store");
+  assert.equal(await privateClip.text(), "test audio");
+  assert.equal((await route("manifest")).status, 404);
   assert.equal((await route("publish", { version })).status, 200);
   const manifest = await (await route("manifest")).json();
   assert.deepEqual(manifest.segments, ["Heading", "Original"]);
@@ -76,4 +95,24 @@ test("audio mutation requires Google authorization", async () => {
     env,
   );
   assert.equal(res.status, 401);
+  for (const action of ["preview-manifest", "preview-clip"]) {
+    const previewUrl = `${origin}/api/audio?action=${action}&path=${encodeURIComponent(articlePath)}`;
+    assert.equal(
+      (await worker.fetch(new Request(previewUrl), env)).status,
+      404,
+    );
+    assert.equal(
+      (
+        await worker.fetch(
+          new Request(previewUrl, {
+            method: "POST",
+            headers: { Origin: origin },
+            body: "{}",
+          }),
+          env,
+        )
+      ).status,
+      401,
+    );
+  }
 });

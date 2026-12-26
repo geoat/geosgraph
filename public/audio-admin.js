@@ -18,6 +18,49 @@ window.setupAudioAdmin = (credential) => {
     publish = $("#publish-audio"),
     progress = $("#generation-progress"),
     cloudNotice = $("#cloud-notice");
+  const previewFrame = $("#preview-frame");
+  const previewSource = $("#preview-source");
+  const openPreview = $("#open-preview");
+  const closePreview = $("#close-preview");
+  let published = false;
+  function hidePreview() {
+    previewFrame.hidden = true;
+    previewFrame.removeAttribute("src");
+    closePreview.hidden = true;
+    $("#preview-notice").textContent = "";
+  }
+  openPreview.onclick = () => {
+    stopSpeech();
+    audition.pause();
+    const url = new URL(story.value, location.origin);
+    url.searchParams.set("admin-audio-preview", "1");
+    previewFrame.src = url.href;
+    previewFrame.hidden = false;
+    closePreview.hidden = false;
+    $("#preview-notice").textContent = "Loading the article player…";
+  };
+  closePreview.onclick = hidePreview;
+  previewSource.onchange = hidePreview;
+  window.addEventListener("message", (e) => {
+    if (
+      previewFrame.hidden ||
+      e.origin !== location.origin ||
+      e.source !== previewFrame.contentWindow ||
+      e.data?.type !== "geosgraph-audio-preview-ready"
+    )
+      return;
+    // The credential stays in memory and is sent only to our same-origin reader.
+    e.source.postMessage(
+      {
+        type: "geosgraph-audio-preview-config",
+        mode: previewSource.value,
+        ...(previewSource.value === "draft" ? { credential } : {}),
+      },
+      location.origin,
+    );
+    $("#preview-notice").textContent =
+      "Press Listen in the article to start the preview.";
+  });
   async function api(action, data = {}) {
     const url = `/api/audio?${new URLSearchParams({ action, path: story.value })}`;
     const response = await fetch(url, {
@@ -42,6 +85,14 @@ window.setupAudioAdmin = (credential) => {
   }
   function updateGeneration() {
     estimate();
+    previewSource.options[1].disabled =
+      running || !draft || draft.generated !== draft.segments.length;
+    previewSource.options[2].disabled = !published;
+    if (previewSource.selectedOptions[0].disabled) {
+      hidePreview();
+      previewSource.value = "local";
+    }
+    openPreview.disabled = !loaded;
     gen.disabled = !configured || !loaded || running;
     resume.hidden = !draft || draft.generated === draft.segments.length;
     resume.disabled = running || !configured;
@@ -58,6 +109,7 @@ window.setupAudioAdmin = (credential) => {
       const data = await api("status");
       configured = data.configured;
       draft = data.draft;
+      published = data.published;
       cloudNotice.textContent = !configured
         ? "Google TTS is not configured. Add the GOOGLE_TTS_SERVICE_ACCOUNT secret in the development preview."
         : draft
@@ -133,6 +185,7 @@ window.setupAudioAdmin = (credential) => {
     try {
       await api("publish", { version: draft.version });
       draft = null;
+      published = true;
       cloudNotice.textContent =
         "Narration published. Open the article to listen.";
     } catch (e) {
@@ -231,6 +284,7 @@ window.setupAudioAdmin = (credential) => {
       refreshVoices();
       if (!loaded) void loadScript();
     } else {
+      hidePreview();
       stopSpeech();
       audition.pause();
     }
@@ -276,6 +330,7 @@ window.setupAudioAdmin = (credential) => {
     const selected = voices.find((v) => v.voiceURI === voice.value);
     if (!selected || !synth) return;
     const words = script.value.trim().split(/\s+/).slice(0, 32).join(" ");
+    hidePreview();
     audition.pause();
     const u = new SpeechSynthesisUtterance(words);
     u.voice = selected;
@@ -312,7 +367,10 @@ window.setupAudioAdmin = (credential) => {
     audition.hidden = false;
     $("#file-notice").textContent = `${file.name} · Local preview only`;
   };
-  audition.onplay = stopSpeech;
+  audition.onplay = () => {
+    hidePreview();
+    stopSpeech();
+  };
   audition.onerror = () => {
     $("#file-notice").textContent =
       "This audio format could not be played in this browser.";
