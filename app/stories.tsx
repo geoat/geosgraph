@@ -12,6 +12,7 @@ import { unified } from "unified";
 import { Gallery } from "./gallery";
 import { Reader } from "./reader";
 
+const siteOrigin = process.env.NEXT_PUBLIC_SITE_URL || "https://geosgraph.org";
 export const stories = [
   {
     slug: "christmas-in-the-netherlands",
@@ -68,8 +69,7 @@ export function metadataFor({
   story,
   lang,
 }: ReturnType<typeof read>) {
-  const origin = process.env.NEXT_PUBLIC_SITE_URL;
-  const url = (p: string) => (origin ? new URL(p, origin).href : p);
+  const url = (p: string) => new URL(p, siteOrigin).href;
   return {
     title: `${title} | geosgraph`,
     description: subtitle,
@@ -85,7 +85,8 @@ export function metadataFor({
       title,
       description: subtitle,
       publishedTime: story.date,
-      ...(origin ? { images: [url(story.cover)], url: url(path) } : {}),
+      images: [url(story.cover)],
+      url: url(path),
     },
   };
 }
@@ -127,6 +128,7 @@ export function Article({
     <Reader
       lang={lang}
       path={path}
+      shareUrl={new URL(path, siteOrigin).href}
       available={editions(story)}
       sections={sections}
       intro={

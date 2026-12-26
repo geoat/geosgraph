@@ -7,6 +7,7 @@ const names = { ml: "മലയാളം", en: "English" };
 export function Reader({
   lang,
   path,
+  shareUrl: url,
   sections,
   available,
   intro,
@@ -15,6 +16,7 @@ export function Reader({
 }: {
   lang: Language;
   path: string;
+  shareUrl: string;
   sections: string[];
   available: Language[];
   intro: ReactNode;
@@ -26,14 +28,12 @@ export function Reader({
   const [panel, setPanel] = useState("");
   const [copied, setCopied] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [url, setUrl] = useState("");
   useEffect(() => {
-    setUrl(new URL(path, location.origin).href);
     try {
       setDark(localStorage.theme === "dark");
       setSize(Number(localStorage.textSize) || 0);
     } catch {}
-  }, [path]);
+  }, []);
   function open(name: string) {
     setPanel(name);
     setCopied(false);
