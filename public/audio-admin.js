@@ -85,7 +85,89 @@ window.setupAudioAdmin = (credential) => {
     if (!response.ok) throw Error(result.error || "Request failed");
     return result;
   }
+  let usage = null;
+  let usageSerial = 0;
+  const number = new Intl.NumberFormat("en-US");
+  const count = (n) => number.format(n);
+  function forecast() {
+    const node = $("#usage-forecast");
+    node.textContent = "";
+    if (!usage || !quote || running || loading) return;
+    const after = usage.remaining - quote.newCharacters;
+    node.textContent =
+      after >= 0
+        ? `Selected draft needs ${count(quote.newCharacters)} new characters. Estimated balance afterwards is ${count(after)}.`
+        : `This draft exceeds the estimated balance by ${count(-after)} characters. Google may charge for generation.`;
+    node.style.color = after < 0 ? "#954121" : "";
+  }
+  async function refreshUsage() {
+    const serial = ++usageSerial;
+    $("#refresh-usage").disabled = true;
+    try {
+      const result = await api("usage");
+      if (serial !== usageSerial) return;
+      if (
+        !Number.isSafeInteger(result.consumed) ||
+        !Number.isSafeInteger(result.remaining) ||
+        !result.allowance
+      )
+        throw Error();
+      usage = result;
+      const date = new Date(result.updated);
+      const month = date.toLocaleDateString("en-GB", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      const start =
+        result.started.slice(0, 7) === result.month
+          ? ` · Tracking since ${result.started.slice(0, 16).replace("T", " ")} UTC`
+          : "";
+      $("#usage-period").textContent =
+        `${month} · Updated ${result.updated.slice(11, 19)} UTC${start}`;
+      for (const key of ["consumed", "remaining", "allowance"])
+        $(`#${key}`).textContent = count(result[key]);
+      const meter = $("#usage-meter");
+      meter.hidden = false;
+      meter.max = result.allowance;
+      meter.value = result.allowance - result.remaining;
+      const warnings = [];
+      if (result.pending)
+        warnings.push(
+          `${count(result.pending)} characters pending or unconfirmed, reserved in the estimate.`,
+        );
+      if (result.overage)
+        warnings.push(
+          `${count(result.overage)} confirmed characters above the free allowance.`,
+        );
+      else if (!result.remaining)
+        warnings.push("Free allowance may be exhausted.");
+      $("#usage-warning").textContent = warnings.join(" ");
+    } catch {
+      if (serial !== usageSerial) return;
+      usage = null;
+      $("#usage-meter").hidden = true;
+      for (const key of ["consumed", "remaining", "allowance"])
+        $(`#${key}`).textContent = "—";
+      $("#usage-period").textContent = "Usage unavailable";
+      $("#usage-warning").textContent =
+        "Refresh or sign in again to check the balance.";
+    } finally {
+      if (serial === usageSerial) {
+        $("#refresh-usage").disabled = false;
+        forecast();
+      }
+    }
+  }
+  $("#refresh-usage").onclick = refreshUsage;
+  function usageWarning() {
+    if (!usage) return "The remaining free allowance is unknown. ";
+    if (quote?.newCharacters > usage.remaining)
+      return "This exceeds the estimated free allowance and may incur charges. ";
+    return "";
+  }
   function updateGeneration() {
+    forecast();
     $("#cost-estimate").textContent = quote
       ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
       : quoteFailed
@@ -178,9 +260,10 @@ window.setupAudioAdmin = (credential) => {
       const preferred = draft?.voice ?? data.publishedInfo?.voice;
       if (Array.from(cloudVoice.options).some((o) => o.value === preferred))
         cloudVoice.value = preferred;
-      await loadQuote();
+      await Promise.all([loadQuote(), refreshUsage()]);
     } catch {
       quoteFailed = true;
+      await refreshUsage();
       cloudNotice.textContent = "Unable to check generation configuration.";
     }
   }
@@ -197,11 +280,12 @@ window.setupAudioAdmin = (credential) => {
           index: i,
         });
         draft.generated = result.generated;
+        void refreshUsage();
         ready.add(i);
         draft.readyIndices = Array.from(ready);
         updateGeneration();
       }
-      await loadQuote();
+      await Promise.all([loadQuote(), refreshUsage()]);
       running = false;
       updateGeneration();
       if (!previewSource.options[1].disabled) {
@@ -209,7 +293,7 @@ window.setupAudioAdmin = (credential) => {
         previewSource.value = "draft";
       }
     } catch (e) {
-      await loadQuote();
+      await Promise.all([loadQuote(), refreshUsage()]);
       cloudNotice.textContent = `${e.message} Resume to retry this draft.`;
     } finally {
       running = false;
@@ -220,7 +304,7 @@ window.setupAudioAdmin = (credential) => {
     if (
       !quote ||
       !confirm(
-        `${draft ? "This will discard the existing private draft. " : ""}Generate ${quote.total - quote.reused} clips with ${cloudVoice.selectedOptions[0].text}? Published audio stays live until approval.`,
+        `${usageWarning()}${draft ? "This will discard the existing private draft. " : ""}Generate ${quote.total - quote.reused} clips with ${cloudVoice.selectedOptions[0].text}? Published audio stays live until approval.`,
       )
     )
       return;
@@ -247,7 +331,10 @@ window.setupAudioAdmin = (credential) => {
     }
     await generate();
   };
-  resume.onclick = generate;
+  resume.onclick = () => {
+    const warning = usageWarning();
+    if (!warning || confirm(`${warning}Resume generation?`)) void generate();
+  };
   publish.onclick = async () => {
     if (
       !confirm(
@@ -355,6 +442,12 @@ window.setupAudioAdmin = (credential) => {
       updateGeneration();
     }
   }
+  const refreshIfVisible = () => {
+    if (loaded && !$("#audio-panel").hidden && !document.hidden && !running)
+      void refreshUsage();
+  };
+  window.setInterval(refreshIfVisible, 60000);
+  document.addEventListener("visibilitychange", refreshIfVisible);
   story.onchange = () => void selectEdition();
   cloudVoice.onchange = () => void loadQuote();
   function stopSpeech() {
@@ -376,6 +469,7 @@ window.setupAudioAdmin = (credential) => {
     if (index === 1) {
       refreshVoices();
       if (!loaded) void loadCatalog();
+      else void refreshUsage();
     } else {
       hidePreview();
       stopSpeech();

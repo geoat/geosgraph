@@ -1,5 +1,6 @@
 import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
+import { audioUsage, usageRequest } from "./audio-usage.mjs";
 import { NarrationStore, narrationObjectName } from "./narration.mjs";
 
 const productionOrigin = "https://geosgraph.org";
@@ -98,6 +99,7 @@ export async function statsRoute(request, env) {
       if (Number(request.headers.get("Content-Length")) > 100000)
         return empty(413);
     }
+    if (action === "usage") return usageRequest(env);
     let body = request.method === "POST" ? await request.text() : undefined;
     if (body && new TextEncoder().encode(body).length > 100000)
       return empty(413);
@@ -246,6 +248,8 @@ export class ReadCounts {
     }
   }
   async fetch(request) {
+    if (new URL(request.url).pathname === "/audio-usage")
+      return audioUsage(this.sql, request);
     if (new URL(request.url).pathname === "/narration") {
       this.narrations ??= new NarrationStore(this.sql, this.env);
       return this.narrations.fetch(request);

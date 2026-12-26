@@ -115,3 +115,15 @@ Cloudflare Preview. List-price estimation assumes $30 per million characters
 before the free allowance. Check the provider's current quota and pricing.
 Run node --test narration.test.mjs statistics.test.mjs to test authorization,
 draft persistence and publication with simulated audio.
+
+## Monthly Chirp 3 HD allowance
+
+Admin → Audio displays a UTC calendar-month estimate for the current environment.
+One usage object covers all editions. Each Google synthesis attempt reserves its
+Unicode character count before sending. HTTP success confirms usage even when
+the returned recording cannot be saved. Rejected 4xx requests except timeouts
+release the reservation. Ambiguous requests remain reserved for the month.
+Replaying, reusing, publishing and device speech do not consume new characters.
+The estimate starts when tracking begins and excludes other apps and environments.
+Check Google Cloud Billing for account-wide charges. The displayed monthly
+free allowance is a pricing threshold and does not block generation.

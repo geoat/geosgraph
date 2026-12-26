@@ -31,6 +31,17 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #audio-panel :is(#generate,#resume-gen,#publish-audio,#open-preview):enabled{background:#954121;color:white;border-color:#954121}
 #audio-panel small{margin-top:8px;overflow-wrap:anywhere}
 #audio-panel select{min-width:0;max-width:100%}
+#usage{margin-bottom:24px}
+#usage .summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#usage h2{margin:0}
+#usage dl{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0 10px}
+#usage dt{font-size:14px;color:#55594c}
+#usage dd{margin:0;font:600 clamp(19px,3vw,30px) system-ui;font-variant-numeric:tabular-nums}
+#remaining{color:#286357}
+#usage progress{width:100%;height:14px;accent-color:#286357}
+#usage a{font:inherit;letter-spacing:normal;color:#874122;text-decoration:underline}
+#usage-warning{color:#954121;font-weight:600}
+@media(max-width:540px){#usage dl{display:block}#usage dl div{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}}
 #stats-status{margin:0 0 16px}
 #sync-preview{margin:20px 0}
 #preview-frame{display:block;width:100%;height:min(78vh,900px);min-height:450px;border:1px solid #dedcd5;border-radius:10px;background:#fbfaf6}
@@ -101,6 +112,19 @@ ${
 <footer>Dates use UTC. Locations are approximate. Unknown includes visits before location tracking began and visits without location data. A read means 30 visible seconds. A finish also requires reaching 90% of the article. Reloads count separately.</footer>
 </section>
 <section id="audio-panel" role="tabpanel" aria-labelledby="audio-tab" hidden>
+<article id="usage" aria-label="Monthly audio generation usage">
+<div class="summary"><h2>Chirp 3 HD usage</h2><button type="button" id="refresh-usage">Refresh</button></div>
+<small id="usage-period">Loading monthly usage…</small>
+<dl>
+<div><dt>Consumed here</dt><dd id="consumed">—</dd></div>
+<div><dt>Estimated remaining</dt><dd id="remaining">—</dd></div>
+<div><dt>Free characters</dt><dd id="allowance">—</dd></div>
+</dl>
+<progress id="usage-meter" aria-label="Monthly allowance used or pending" hidden></progress>
+<small role="status" id="usage-warning"></small>
+<small id="usage-forecast"></small>
+<small>All articles and languages in this ${preview ? "preview" : "environment"}. Other environments, prior usage and other apps may reduce the balance. <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Check Google Cloud Billing</a></small>
+</article>
 <h2>Article narration</h2>
 <label>Article and language<select id="audio-story" disabled><option>Loading articles…</option></select></label>
 <p id="narration-status" role="status">Open this tab to load available articles.</p>
@@ -144,7 +168,7 @@ ${
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=5"></script>
+<script src="/audio-admin.js?v=6"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

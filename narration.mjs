@@ -1,4 +1,5 @@
 import { importPKCS8, SignJWT } from "jose";
+import { meteredSynthesis } from "./audio-usage.mjs";
 
 export const articlePath = "/2026/christmas-netherlands/ml";
 const voiceNames = ["Achernar", "Charon", "Kore"];
@@ -97,9 +98,8 @@ async function synthesize(env, text, voice) {
       expires: Date.now() + Math.max(0, result.expires_in - 60) * 1000,
     };
   }
-  const response = await fetch(
-    "https://texttospeech.googleapis.com/v1/text:synthesize",
-    {
+  const response = await meteredSynthesis(env, text, () =>
+    fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${access.token}`,
@@ -111,7 +111,7 @@ async function synthesize(env, text, voice) {
         voice: { languageCode: voice.slice(0, 5), name: voice },
         audioConfig: { audioEncoding: "MP3" },
       }),
-    },
+    }),
   );
   if (!response.ok) throw Error(`Google TTS returned HTTP ${response.status}`);
   const result = await response.json();
