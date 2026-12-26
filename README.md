@@ -50,8 +50,10 @@ authentication. The preference affects future events only.
 
 ## Cloudflare branch previews
 
-Use develop for testing and keep main as the production branch. In the
-geosgraph Worker build settings, enable Preview Builds for develop.
+Create feature branches from develop so they inherit the preview configuration.
+Push the branch and open its Workers Builds check on GitHub. Verify that the
+Cloudflare build belongs to that branch before sharing its preview URL.
+Merge tested changes into develop first. Keep main for production.
 Use npm run build as the build command (Workers Builds sets WORKERS_CI=1),
 npx wrangler preview --config wrangler.jsonc for previews, and
 npx wrangler deploy for production only.
@@ -63,5 +65,5 @@ Preview URLs can be public. Share only content suitable for review.
 Run npm ci, npm run lint, node --test statistics.test.mjs and npm run
 build:worker locally. Check the bundle with npx wrangler deploy --dry-run.
 Use npm run preview:local for local testing. After wrangler login, run
-npm run preview from develop to publish a branch preview. Open the URL
+npm run preview from the feature branch to publish a branch preview. Open the URL
 reported by Cloudflare and check / and /2026/christmas-netherlands/ml.
