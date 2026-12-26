@@ -685,3 +685,11 @@ body:has(.viewer[open]) {
   border-radius: 3px;
   background: var(--tint);
 }
+.audio-segment {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .audio-segment:hover {
+    background: var(--tint);
+  }
+}

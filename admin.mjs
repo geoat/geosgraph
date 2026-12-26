@@ -27,6 +27,10 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #audio-panel input[type=file]{max-width:100%;font:inherit;margin-top:8px}
 .audio-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 #audio-panel label{display:block}
+#audio-panel button:disabled{opacity:.55;cursor:default}
+#audio-panel :is(#generate,#resume-gen,#publish-audio,#open-preview):enabled{background:#954121;color:white;border-color:#954121}
+#audio-panel small{margin-top:8px;overflow-wrap:anywhere}
+#audio-panel select{min-width:0;max-width:100%}
 #stats-status{margin:0 0 16px}
 #sync-preview{margin:20px 0}
 #preview-frame{display:block;width:100%;height:min(78vh,900px);min-height:450px;border:1px solid #dedcd5;border-radius:10px;background:#fbfaf6}
@@ -102,7 +106,7 @@ ${
 <p id="narration-status" role="status">Open this tab to load available articles.</p>
 <article id="sync-preview">
 <h2>Synchronized article preview</h2>
-<p>Test the actual reader and follow the highlighted text. Draft playback is private and does not count toward reading statistics.</p>
+<p>Preview playback is private and excluded from reading statistics.</p>
 <div class="preview-controls">
 <label>Playback source<select id="preview-source"><option value="local">Device voice (free)</option><option value="draft" disabled>Generated draft</option><option value="published" disabled>Published narration</option></select></label>
 <button id="open-preview" type="button" disabled>Open preview</button>
@@ -114,18 +118,18 @@ ${
 <div class="audio-grid">
 <article>
 <h2>Generate synchronized audio</h2>
-<p>Audio is derived directly from the article. Titles, headings and paragraphs are separate clips. Captions, credits and location tags are skipped. Unchanged clips are reused automatically.</p>
+<p>Only changed text needs new audio. Changing the voice regenerates every clip.</p>
 <label>Google voice<select id="cloud-voice" disabled></select></label>
 <small id="published-info"></small>
 <small id="segment-breakdown"></small>
 <small id="cost-estimate"></small>
-<div class="audio-actions"><button type="button" id="generate" disabled>Generate replacement</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish replacement</button></div>
+<div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
 <progress id="generation-progress" value="0" max="1" style="width:100%" hidden></progress>
 <small id="cloud-notice" aria-live="polite">Checking generation configuration…</small>
 </article>
 <article>
 <h2>Voice preview</h2>
-<p>Try a short sample using a matching voice installed on this device.</p>
+<p>Choose the device voice for samples and article previews.</p>
 <label>Local voice<select id="local-voice" disabled></select></label>
 <div class="audio-actions"><button id="speak" type="button" disabled>Play sample</button><button id="stop-speech" type="button" disabled>Stop</button></div>
 <small id="voice-notice" aria-live="polite"></small>
@@ -135,12 +139,12 @@ ${
 <label for="audio-file">Audio file</label>
 <input id="audio-file" type="file" accept="audio/*">
 <audio id="audition" controls hidden preload="metadata"></audio>
-<small id="file-notice" aria-live="polite">Files stay on your device. Use the generation controls to publish a synchronized narration.</small>
+<small id="file-notice" aria-live="polite">This file stays on your device. File playback has no text synchronization.</small>
 </article>
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=4"></script>
+<script src="/audio-admin.js?v=5"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

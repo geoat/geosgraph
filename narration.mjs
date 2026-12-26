@@ -124,6 +124,19 @@ async function synthesize(env, text, voice) {
   return result.audioContent;
 }
 
+function matchesEdition(draft, edition) {
+  return (
+    edition?.path === draft.path &&
+    edition?.lang === draft.language &&
+    edition?.segments?.length === draft.segments.length &&
+    draft.segments.every(
+      (segment, i) =>
+        segment.source === edition.segments[i].text &&
+        segment.type === edition.segments[i].type,
+    )
+  );
+}
+
 // A separate Durable Object instance holds narration, away from the counts.
 export class NarrationStore {
   constructor(sql, env, generate = synthesize) {
@@ -158,6 +171,22 @@ export class NarrationStore {
         version,
       )
       .toArray()[0].n;
+  }
+  audioResponse(version, index, isDraft) {
+    const mp3 = this.clip(version, index);
+    if (!mp3) return json({ error: "Clip not ready" }, 404);
+    return new Response(
+      Uint8Array.from(atob(mp3), (c) => c.charCodeAt(0)),
+      {
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": isDraft
+            ? "private, no-store"
+            : "public,max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
+    );
   }
   clip(version, index) {
     return this.sql
@@ -248,6 +277,9 @@ export class NarrationStore {
   async fetch(request) {
     const url = new URL(request.url);
     const action = url.searchParams.get("action");
+    const data =
+      request.method === "GET" ? null : await request.json().catch(() => null);
+    // Read state after the last await so a concurrent publish cannot invalidate it.
     const published = this.state("published");
     if (request.method === "GET") {
       if (action === "manifest")
@@ -264,28 +296,10 @@ export class NarrationStore {
           index >= published.segments.length
         )
           return json({ error: "Invalid clip" }, 404);
-        const row = this.sql
-          .exec(
-            "SELECT mp3 FROM narration_clips WHERE version=? AND idx=?",
-            published.version,
-            index,
-          )
-          .toArray()[0];
-        if (row)
-          return new Response(
-            Uint8Array.from(atob(row.mp3), (c) => c.charCodeAt(0)),
-            {
-              headers: {
-                "Content-Type": "audio/mpeg",
-                "Cache-Control": "public,max-age=86400",
-                "X-Content-Type-Options": "nosniff",
-              },
-            },
-          );
+        return this.audioResponse(published.version, index, false);
       }
       return json({ error: "Not found" }, 404);
     }
-    const data = await request.json().catch(() => null);
     if (!data) return json({ error: "Invalid request" }, 400);
     const draft = this.state("draft");
     if (action === "status")
@@ -320,24 +334,7 @@ export class NarrationStore {
         data.index >= draft.segments.length
       )
         return json({ error: "Invalid clip" }, 404);
-      const row = this.sql
-        .exec(
-          "SELECT mp3 FROM narration_clips WHERE version=? AND idx=?",
-          draft.version,
-          data.index,
-        )
-        .toArray()[0];
-      if (!row) return json({ error: "Clip not ready" }, 404);
-      return new Response(
-        Uint8Array.from(atob(row.mp3), (c) => c.charCodeAt(0)),
-        {
-          headers: {
-            "Content-Type": "audio/mpeg",
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-          },
-        },
-      );
+      return this.audioResponse(draft.version, data.index, true);
     }
     if (this.pending)
       return json(
@@ -352,10 +349,31 @@ export class NarrationStore {
         const plan = await this.plan(data, published);
         if (!plan)
           return json({ error: "Invalid voice or article segments" }, 400);
+        if (data.expectedHash && data.expectedHash !== plan.contentHash)
+          return json(
+            {
+              error:
+                "Article changed. Reload the Audio tab for an updated estimate.",
+            },
+            409,
+          );
+        const matchingDraft =
+          draft?.contentHash === plan.contentHash && draft.voice === plan.voice;
+        const ready = matchingDraft
+          ? new Set(this.draftStatus(draft).readyIndices)
+          : null;
         const quote = {
-          reused: plan.reused,
+          contentHash: plan.contentHash,
+          reused: ready?.size ?? plan.reused,
           total: plan.segments.length,
-          newCharacters: plan.newCharacters,
+          newCharacters: ready
+            ? plan.segments.reduce(
+                (sum, segment, index) =>
+                  sum +
+                  (ready.has(index) ? 0 : Array.from(segment.source).length),
+                0,
+              )
+            : plan.newCharacters,
           unchanged:
             published?.contentHash === plan.contentHash &&
             published?.voice === plan.voice,
@@ -370,10 +388,7 @@ export class NarrationStore {
             503,
           );
         if (quote.unchanged) return json({ unchanged: true });
-        if (
-          draft?.contentHash === plan.contentHash &&
-          draft.voice === plan.voice
-        )
+        if (matchingDraft)
           return json({ ...this.draftStatus(draft), reused: plan.reused });
         if (draft && draft.version !== published?.version)
           this.sql.exec(
@@ -416,15 +431,9 @@ export class NarrationStore {
         index >= draft.segments.length
       )
         return json({ error: "Invalid segment" }, 400);
-      if (
-        this.sql
-          .exec(
-            "SELECT idx FROM narration_clips WHERE version=? AND idx=?",
-            draft.version,
-            index,
-          )
-          .toArray().length
-      )
+      if (!matchesEdition(draft, data.edition))
+        return json({ error: "Article changed. Start a fresh draft." }, 409);
+      if (this.hasClip(draft.version, index))
         return json({ generated: this.count(draft.version) });
       this.pending = true;
       try {
@@ -433,6 +442,8 @@ export class NarrationStore {
           draft.segments[index].text ?? draft.segments[index].source,
           draft.voice,
         );
+        const duration = mp3Duration(mp3);
+        if (!duration) throw Error("Invalid MP3");
         this.sql.exec(
           "INSERT INTO narration_clips VALUES(?,?,?)",
           draft.version,
@@ -440,7 +451,7 @@ export class NarrationStore {
           mp3,
         );
         draft.durations ??= Array(draft.segments.length).fill(null);
-        draft.durations[index] = mp3Duration(mp3);
+        draft.durations[index] = duration;
         const generated = this.count(draft.version);
         if (generated === draft.segments.length)
           draft.generatedAt = new Date().toISOString();
@@ -462,25 +473,11 @@ export class NarrationStore {
     if (action === "publish") {
       if (this.count(draft.version) !== draft.segments.length)
         return json({ error: "Generate every segment before publishing" }, 409);
-      if (data.edition) {
-        this.pending = true;
-        try {
-          const plan = await this.plan(
-            { edition: data.edition, voice: draft.voice },
-            published,
-          );
-          if (!plan || plan.contentHash !== draft.contentHash)
-            return json(
-              {
-                error:
-                  "Article has changed. Generate a new replacement before publishing.",
-              },
-              409,
-            );
-        } finally {
-          this.pending = false;
-        }
-      }
+      if (!matchesEdition(draft, data.edition))
+        return json(
+          { error: "Article changed. Start a fresh draft before publishing." },
+          409,
+        );
       const durations = draft.durations ?? draft.segments.map(() => null);
       this.save("published", {
         version: draft.version,

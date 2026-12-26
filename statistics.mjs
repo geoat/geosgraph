@@ -44,6 +44,22 @@ export async function authorized(token, clientId, keySet = keys) {
   }
 }
 
+// Cache only completed asset reads. Worker isolates cannot share in-flight
+// request I/O, and each deployment gets its own asset binding.
+const catalogs = new WeakMap();
+async function getCatalog(assets, origin) {
+  const cached = catalogs.get(assets);
+  if (cached) return cached;
+  const response = await assets.fetch(
+    new Request(new URL("/narration-catalog.json", origin)),
+  );
+  if (!response.ok) return null;
+  const entries = await response.json();
+  const catalog = new Map(entries.map((entry) => [entry.path, entry]));
+  catalogs.set(assets, catalog);
+  return catalog;
+}
+
 export async function statsRoute(request, env) {
   const url = new URL(request.url);
   const preview = env.IS_PREVIEW === "1";
@@ -86,16 +102,13 @@ export async function statsRoute(request, env) {
     if (body && new TextEncoder().encode(body).length > 100000)
       return empty(413);
     // Only article editions present in this deployed build can allocate storage.
-    const catalogResponse = await env.ASSETS.fetch(
-      new Request(new URL("/narration-catalog.json", origin)),
-    );
-    if (!catalogResponse.ok) return empty(503);
-    const catalog = await catalogResponse.json();
-    const edition = catalog.find((item) => item.path === path);
+    const catalog = await getCatalog(env.ASSETS, origin);
+    if (!catalog) return empty(503);
+    const edition = catalog.get(path);
     if (!edition) return empty(404);
     if (
       request.method === "POST" &&
-      ["quote", "start", "publish"].includes(action)
+      ["quote", "start", "generate", "publish"].includes(action)
     ) {
       const input = await new Response(body || "{}").json().catch(() => null);
       if (!input || typeof input !== "object") return empty(400);
@@ -103,6 +116,8 @@ export async function statsRoute(request, env) {
       body = JSON.stringify({
         voice: input.voice,
         version: input.version,
+        index: input.index,
+        expectedHash: input.expectedHash,
         edition,
       });
     }

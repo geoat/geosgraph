@@ -12,6 +12,7 @@ window.setupAudioAdmin = (credential) => {
   let edition = null;
   let quote = null;
   let quoteRequest = 0;
+  let quoteFailed = false;
   let loading = false;
   const cloudVoice = $("#cloud-voice");
   let draft = null;
@@ -45,6 +46,7 @@ window.setupAudioAdmin = (credential) => {
   };
   closePreview.onclick = hidePreview;
   previewSource.onchange = hidePreview;
+  voice.onchange = hidePreview;
   window.addEventListener("message", (e) => {
     if (
       previewFrame.hidden ||
@@ -58,6 +60,7 @@ window.setupAudioAdmin = (credential) => {
       {
         type: "geosgraph-audio-preview-config",
         mode: previewSource.value,
+        voiceURI: voice.value,
         ...(previewSource.value === "draft" ? { credential } : {}),
       },
       location.origin,
@@ -84,10 +87,22 @@ window.setupAudioAdmin = (credential) => {
   }
   function updateGeneration() {
     $("#cost-estimate").textContent = quote
-      ? `${quote.reused} of ${quote.total} clips reused · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
-      : "Checking which clips can be reused…";
-    previewSource.options[1].disabled =
-      running || !draft || draft.generated !== draft.segments.length;
+      ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
+      : quoteFailed
+        ? "Estimate unavailable. Reload to try again."
+        : "Checking which clips can be reused…";
+    const matches =
+      !!draft &&
+      draft.voice === cloudVoice.value &&
+      !!quote &&
+      quote.contentHash === draft.contentHash;
+    const complete = matches && draft.generated === draft.segments.length;
+    gen.textContent = draft ? "Replace draft" : "Generate draft";
+    publish.textContent = published
+      ? "Replace published audio"
+      : "Publish audio";
+    gen.hidden = matches;
+    previewSource.options[1].disabled = running || !complete;
     previewSource.options[2].disabled = !published;
     if (previewSource.selectedOptions[0].disabled) {
       hidePreview();
@@ -103,11 +118,11 @@ window.setupAudioAdmin = (credential) => {
       !quote ||
       quote.unchanged ||
       (!configured && quote.newCharacters > 0);
-    resume.hidden = !draft || draft.generated === draft.segments.length;
+    resume.hidden = !matches || complete;
     resume.disabled = running || loading || !configured;
-    publish.disabled =
-      running || loading || !draft || draft.generated !== draft.segments.length;
-    progress.hidden = !draft;
+    publish.hidden = !complete;
+    publish.disabled = running || loading || !complete;
+    progress.hidden = !matches;
     if (draft) {
       progress.max = draft.segments.length;
       progress.value = draft.generated;
@@ -116,16 +131,33 @@ window.setupAudioAdmin = (credential) => {
   async function loadQuote() {
     const id = ++quoteRequest;
     quote = null;
+    quoteFailed = false;
     updateGeneration();
     try {
       const result = await api("quote", { voice: cloudVoice.value });
       if (id !== quoteRequest) return;
       quote = result;
-      if (quote.unchanged && !draft)
+      if (draft && draft.voice !== cloudVoice.value)
+        cloudNotice.textContent = `The existing draft uses ${draft.voice.split("-").pop()}. Select that voice to resume or preview it.`;
+      else if (draft && draft.contentHash !== quote.contentHash)
         cloudNotice.textContent =
-          "The published narration already matches this article and voice.";
+          "The article changed. Replace the outdated draft.";
+      else if (draft)
+        cloudNotice.textContent =
+          draft.generated === draft.segments.length
+            ? "Draft ready for private preview."
+            : `Draft paused at ${draft.generated} of ${draft.segments.length} clips.`;
+      else if (quote.unchanged)
+        cloudNotice.textContent = "Published audio is up to date.";
+      else
+        cloudNotice.textContent = configured
+          ? "Ready to generate a draft."
+          : "Cloud generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret.";
     } catch (e) {
-      if (id === quoteRequest) cloudNotice.textContent = e.message;
+      if (id === quoteRequest) {
+        quoteFailed = true;
+        cloudNotice.textContent = e.message;
+      }
     } finally {
       if (id === quoteRequest) updateGeneration();
     }
@@ -143,15 +175,12 @@ window.setupAudioAdmin = (credential) => {
       draft = data.draft;
       published = data.published;
       showPublished(data.publishedInfo);
-      cloudNotice.textContent = !configured
-        ? "Google TTS is not configured. Add the GOOGLE_TTS_SERVICE_ACCOUNT secret in the development preview."
-        : draft
-          ? `Draft: ${draft.generated}/${draft.segments.length} clips ready.`
-          : data.published
-            ? "Published narration is available."
-            : "Ready to generate a replacement.";
+      const preferred = draft?.voice ?? data.publishedInfo?.voice;
+      if (Array.from(cloudVoice.options).some((o) => o.value === preferred))
+        cloudVoice.value = preferred;
       await loadQuote();
     } catch {
+      quoteFailed = true;
       cloudNotice.textContent = "Unable to check generation configuration.";
     }
   }
@@ -172,9 +201,15 @@ window.setupAudioAdmin = (credential) => {
         draft.readyIndices = Array.from(ready);
         updateGeneration();
       }
-      cloudNotice.textContent =
-        "All clips are ready. Publish when you want readers on this preview to hear them.";
+      await loadQuote();
+      running = false;
+      updateGeneration();
+      if (!previewSource.options[1].disabled) {
+        hidePreview();
+        previewSource.value = "draft";
+      }
     } catch (e) {
+      await loadQuote();
       cloudNotice.textContent = `${e.message} Resume to retry this draft.`;
     } finally {
       running = false;
@@ -185,14 +220,17 @@ window.setupAudioAdmin = (credential) => {
     if (
       !quote ||
       !confirm(
-        `Generate ${quote.total - quote.reused} new clips using Google Cloud Text-to-Speech? Existing published audio is kept until you publish the replacement.`,
+        `${draft ? "This will discard the existing private draft. " : ""}Generate ${quote.total - quote.reused} clips with ${cloudVoice.selectedOptions[0].text}? Published audio stays live until approval.`,
       )
     )
       return;
     running = true;
     updateGeneration();
     try {
-      const data = await api("start", { voice: cloudVoice.value });
+      const data = await api("start", {
+        voice: cloudVoice.value,
+        expectedHash: quote.contentHash,
+      });
       if (data.unchanged) {
         running = false;
         cloudNotice.textContent =
@@ -213,7 +251,9 @@ window.setupAudioAdmin = (credential) => {
   publish.onclick = async () => {
     if (
       !confirm(
-        "Replace the published narration? The previous audio will be removed.",
+        published
+          ? "Replace the published narration? The previous audio will be removed."
+          : "Publish this narration for readers?",
       )
     )
       return;
@@ -224,8 +264,8 @@ window.setupAudioAdmin = (credential) => {
       draft = null;
       published = true;
       await loadStatus();
-      cloudNotice.textContent =
-        "Replacement published. Previous audio was removed.";
+      previewSource.value = "published";
+      cloudNotice.textContent = "Narration published.";
     } catch (e) {
       cloudNotice.textContent = e.message;
     } finally {
@@ -257,7 +297,9 @@ window.setupAudioAdmin = (credential) => {
     audition.pause();
     edition = catalog.find((item) => item.path === story.value);
     if (!edition) return;
+    ++quoteRequest;
     draft = null;
+    showPublished(null);
     published = false;
     configured = false;
     quote = null;

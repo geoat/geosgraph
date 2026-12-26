@@ -17,13 +17,16 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
       return { toArray: () => rows };
     },
   };
+  const audio = Buffer.alloc(417);
+  audio.set([0xff, 0xfb, 0x90, 0]);
   let calls = 0;
+  let invalidAudio = false;
   const store = new NarrationStore(
     sql,
     { GOOGLE_TTS_SERVICE_ACCOUNT: "test" },
     async () => {
       calls++;
-      return btoa("test audio");
+      return invalidAudio ? btoa("invalid") : audio.toString("base64");
     },
   );
   const route = (action, body, extra = "") =>
@@ -45,7 +48,9 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   const voice = "ml-IN-Chirp3-HD-Charon";
   const request = { edition, voice };
   const quote = await (await route("quote", request)).json();
+  assert.match(quote.contentHash, /^[a-f0-9]{64}$/);
   assert.deepEqual(quote, {
+    contentHash: quote.contentHash,
     reused: 0,
     total: 2,
     newCharacters: 15,
@@ -53,9 +58,27 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   });
   assert.equal((await route("manifest")).status, 404);
   const { version } = await (await route("start", request)).json();
-  assert.equal((await route("publish", { version })).status, 409);
-  await route("generate", { version, index: 0 });
-  await route("generate", { version, index: 0 });
+  assert.equal((await route("publish", { version, edition })).status, 409);
+  await route("generate", { version, edition, index: 0 });
+  await route("generate", { version, edition, index: 0 });
+  assert.equal(calls, 1);
+  const resumed = await (await route("quote", request)).json();
+  assert.equal(resumed.reused, 1);
+  assert.equal(resumed.newCharacters, 8);
+  assert.equal(
+    (await route("start", { ...request, expectedHash: "old" })).status,
+    409,
+  );
+  assert.equal(
+    (
+      await route("generate", {
+        version,
+        index: 1,
+        edition: { ...edition, segments: [] },
+      })
+    ).status,
+    409,
+  );
   assert.equal(calls, 1);
   assert.equal(
     (await route("clip", null, `&version=${version}&index=0`)).status,
@@ -74,19 +97,19 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     (await route("preview-clip", null, `&version=${version}&index=0`)).status,
     404,
   );
-  await route("generate", { version, index: 1 });
+  await route("generate", { version, edition, index: 1 });
   const preview = await (await route("preview-manifest", {})).json();
   assert.deepEqual(preview.segments, ["Heading", "Original"]);
   const privateClip = await route("preview-clip", { version, index: 0 });
   assert.equal(privateClip.headers.get("cache-control"), "private, no-store");
-  assert.equal(await privateClip.text(), "test audio");
+  assert.deepEqual(Buffer.from(await privateClip.arrayBuffer()), audio);
   assert.equal((await route("manifest")).status, 404);
-  assert.equal((await route("publish", { version })).status, 200);
+  assert.equal((await route("publish", { version, edition })).status, 200);
   const manifest = await (await route("manifest")).json();
   assert.deepEqual(manifest.segments, ["Heading", "Original"]);
   const clip = await route("clip", null, `&version=${version}&index=1`);
   assert.equal(clip.headers.get("content-type"), "audio/mpeg");
-  assert.equal(await clip.text(), "test audio");
+  assert.deepEqual(Buffer.from(await clip.arrayBuffer()), audio);
   assert.ok(manifest.generatedAt);
   assert.ok(manifest.contentHash);
   assert.equal(manifest.language, "ml");
@@ -101,7 +124,9 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     ],
   };
   const replacement = { edition: changed, voice };
-  assert.deepEqual(await (await route("quote", replacement)).json(), {
+  const changedQuote = await (await route("quote", replacement)).json();
+  assert.deepEqual(changedQuote, {
+    contentHash: changedQuote.contentHash,
     reused: 1,
     total: 2,
     newCharacters: 7,
@@ -110,10 +135,18 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   const next = await (await route("start", replacement)).json();
   assert.equal(next.generated, 1);
   assert.equal((await (await route("manifest")).json()).version, version);
-  await route("generate", { version: next.version, index: 0 });
+  await route("generate", {
+    version: next.version,
+    edition: changed,
+    index: 0,
+  });
   assert.equal(calls, 2);
   assert.equal((await route("publish", { version: next.version })).status, 409);
-  await route("generate", { version: next.version, index: 1 });
+  await route("generate", {
+    version: next.version,
+    edition: changed,
+    index: 1,
+  });
   assert.equal(calls, 3);
   assert.equal(
     (await route("publish", { version: next.version, edition })).status,
@@ -140,6 +173,16 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     await route("quote", { edition: changed, voice: "ml-IN-Chirp3-HD-Kore" })
   ).json();
   assert.equal(otherVoice.reused, 0);
+  const retry = await (
+    await route("start", { edition: changed, voice: "ml-IN-Chirp3-HD-Kore" })
+  ).json();
+  invalidAudio = true;
+  const job = { version: retry.version, edition: changed, index: 0 };
+  assert.equal((await route("generate", job)).status, 502);
+  assert.equal((await (await route("status", {})).json()).draft.generated, 0);
+  assert.equal((await (await route("manifest")).json()).version, next.version);
+  invalidAudio = false;
+  assert.equal((await route("generate", job)).status, 200);
   db.close();
 });
 test("audio mutation requires Google authorization", async () => {
@@ -210,14 +253,17 @@ test("audio namespaces and MP3 duration metadata", () => {
 test("public audio only allocates known, independently keyed editions", async () => {
   const origin = "https://develop-geosgraph.test.workers.dev";
   const names = [];
+  let loads = 0;
   const env = {
     IS_PREVIEW: "1",
     ASSETS: {
-      fetch: () =>
-        Response.json([
+      fetch: () => {
+        loads++;
+        return Response.json([
           { path: articlePath },
           { path: "/2026/christmas-netherlands/en" },
-        ]),
+        ]);
+      },
     },
     READS: {
       getByName: (name) => {
@@ -242,6 +288,7 @@ test("public audio only allocates known, independently keyed editions", async ()
       ).status,
       404,
     );
+  assert.equal(loads, 1);
   assert.deepEqual(names, [
     narrationObjectName(articlePath, true),
     narrationObjectName("/2026/christmas-netherlands/en", true),

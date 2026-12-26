@@ -10,7 +10,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAdminAudioPreview } from "./admin-audio-preview";
 
-type Preview = { mode: "local" | "published" | "draft"; credential?: string };
+type Preview = {
+  mode: "local" | "published" | "draft";
+  credential?: string;
+  voiceURI?: string;
+};
 type Manifest = { version: string; segments: string[] };
 const labels = {
   ml: {
@@ -60,7 +64,11 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
           typeof event.data.credential !== "string")
       )
         return;
-      setPreview({ mode: event.data.mode, credential: event.data.credential });
+      setPreview({
+        mode: event.data.mode,
+        credential: event.data.credential,
+        voiceURI: event.data.voiceURI,
+      });
       setAwaitingPreview(false);
     }
     window.addEventListener("message", receive);
@@ -77,39 +85,39 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     }
   }, []);
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
+  const paused = useRef(false);
   const active = useRef(false);
   const position = useRef(0);
   const generation = useRef(0);
   const followRef = useRef(true);
   const speedRef = useRef(1);
-  function refreshVoice() {
-    setVoice(
-      window.speechSynthesis
-        ?.getVoices()
-        .find(
-          (v) => v.localService && v.lang.toLowerCase().split("-")[0] === lang,
-        ) ?? null,
-    );
-  }
   useEffect(() => {
     if (!open) return;
-    const update = () =>
-      setVoice(
+    const update = () => {
+      const voices =
         window.speechSynthesis
           ?.getVoices()
-          .find(
+          .filter(
             (v) =>
               v.localService && v.lang.toLowerCase().split("-")[0] === lang,
-          ) ?? null,
+          ) ?? [];
+      setVoice(
+        voices.find((v) => v.voiceURI === preview?.voiceURI) ??
+          voices[0] ??
+          null,
       );
+    };
     update();
     window.speechSynthesis?.addEventListener("voiceschanged", update);
     return () =>
       window.speechSynthesis?.removeEventListener("voiceschanged", update);
-  }, [open, lang]);
+  }, [open, lang, preview]);
   useEffect(() => {
     const cleanup = () => {
       generation.current++;
+      active.current = false;
+      setPlaying(false);
+      setOpen(false);
       audio.current?.pause();
       clearClip();
       if (utterance.current) window.speechSynthesis?.cancel();
@@ -144,7 +152,8 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     setOpen(true);
     setLoading(true);
     setError("");
-    refreshVoice();
+    const run = ++generation.current;
+    setManifest(null);
     const body = document.querySelector(".prose");
     const nodes = [
       document.querySelector<HTMLElement>("article h1"),
@@ -183,12 +192,16 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
           : await fetch(
               `/api/audio?${new URLSearchParams({ action: "manifest", path })}`,
             );
+      if (generation.current !== run) return;
       if (response.ok) {
         const value: Manifest = await response.json();
+        if (generation.current !== run) return;
         if (
           value.segments.length === segments.current.length &&
           value.segments.every(
-            (text, i) => text === segments.current[i].textContent?.trim(),
+            (text, i) =>
+              text.replace(/\s+/g, " ").trim() ===
+              segments.current[i].textContent?.replace(/\s+/g, " ").trim(),
           )
         )
           setManifest(value);
@@ -207,6 +220,7 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
           );
       }
     } catch {
+      if (generation.current !== run) return;
       setManifest(null);
       if (preview)
         setError("Narration unavailable. Try reopening the preview.");
@@ -218,8 +232,18 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     const el = segments.current[i];
     if (!el) return;
     el.classList.add("reading-now");
-    if (followRef.current)
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (followRef.current) {
+      const player = document.querySelector(".listen-player");
+      const inset = (player?.getBoundingClientRect().height ?? 0) + 32;
+      const rect = el.getBoundingClientRect();
+      const spare = Math.max(0, window.innerHeight - inset - rect.height);
+      window.scrollBy({
+        top: rect.top - inset - spare / 2,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+    }
     try {
       if (!preview) localStorage.setItem(`audio-position:${path}`, String(i));
     } catch {}
@@ -253,15 +277,17 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       setError(copy.noVoice);
       return;
     }
+    paused.current = false;
     active.current = true;
     setPlaying(true);
     mark(i);
     const run = generation.current;
     const next = () => {
-      if (active.current && generation.current === run) playAt(i + 1);
+      if (active.current && !paused.current && generation.current === run)
+        playAt(i + 1);
     };
     const failed = () => {
-      if (generation.current === run) {
+      if (generation.current === run && !paused.current) {
         stop();
         setError("Playback unavailable. Try again.");
       }
@@ -300,11 +326,13 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       u.onend = next;
       u.onerror = failed;
       utterance.current = u;
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
       window.speechSynthesis.speak(u);
     }
   }
   function toggle() {
     if (playing) {
+      paused.current = true;
       if (preview?.mode === "draft" && !objectUrl.current) {
         stop();
       } else if (manifest && audio.current) {
@@ -315,11 +343,16 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
         setPlaying(false);
       }
     } else if (active.current) {
+      paused.current = false;
+      const run = generation.current;
       if (manifest && audio.current) {
         void audio.current
           .play()
-          .then(() => setPlaying(true))
+          .then(() => {
+            if (run === generation.current && !paused.current) setPlaying(true);
+          })
           .catch(() => {
+            if (run !== generation.current || paused.current) return;
             stop();
             setError("Playback unavailable. Try again.");
           });
@@ -330,18 +363,47 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
     } else playAt(position.current);
   }
   function jump(i: number) {
-    const wasPlaying = playing;
+    if (playing) return playAt(i);
     stop();
     position.current = i;
     setIndex(i);
     mark(i);
-    if (wasPlaying) playAt(i);
   }
   function close() {
     stop();
     for (const el of segments.current) el.classList.remove("reading-now");
     setOpen(false);
   }
+  const canPlay =
+    !loading &&
+    !!(manifest || (voice && (!preview || preview.mode === "local")));
+  const playSegment = useRef(playAt);
+  useEffect(() => {
+    playSegment.current = playAt;
+  });
+  useEffect(() => {
+    if (!open || !canPlay) return;
+    const nodes = segments.current;
+    const listeners = nodes.map((node, i) => {
+      const start = (event: MouseEvent) => {
+        if (
+          (event.target as Element).closest("a,button,input,select") ||
+          window.getSelection()?.toString()
+        )
+          return;
+        playSegment.current(i);
+      };
+      node.classList.add("audio-segment");
+      node.addEventListener("click", start);
+      return () => {
+        node.classList.remove("audio-segment");
+        node.removeEventListener("click", start);
+      };
+    });
+    return () => {
+      for (const remove of listeners) remove();
+    };
+  }, [open, canPlay]);
   if (!open)
     return (
       <button
@@ -376,7 +438,7 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
         </button>
       </div>
       {!loading &&
-        (manifest || (voice && (!preview || preview.mode === "local")) ? (
+        (canPlay ? (
           <>
             <div className="listen-controls">
               <button

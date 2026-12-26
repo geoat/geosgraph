@@ -90,8 +90,10 @@ statistics and from other preview environments. The existing first article's
 object key is preserved. One published recording and at most one temporary
 replacement draft are retained. The unique generation ID is an internal cache
 key, not a version history. SHA-256 segment hashes and the selected voice
-determine clip reuse, including when paragraphs move. The admin quotes only
-new characters. On publish, old clips are removed; the previous published
+determine clip reuse, including when paragraphs move. The admin estimate excludes completed draft clips and unchanged published
+clips. Select the draft voice to resume or publish it. A changed article requires
+a fresh draft. During playback readers can select a paragraph or heading to
+jump to it, or use the keyboard-accessible progress slider. On publish, old clips are removed; the previous published
 manifest remains live until a complete matching draft is approved. Metadata
 includes article date, language, text hash, generation and publication dates,
 voice and duration (when MP3 frame duration is available).
