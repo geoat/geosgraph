@@ -1,5 +1,6 @@
 import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
+import { articlePath, NarrationStore } from "./narration.mjs";
 
 const productionOrigin = "https://geosgraph.org";
 const keys = createRemoteJWKSet(
@@ -63,6 +64,38 @@ export async function statsRoute(request, env) {
         "Content-Type": "text/html; charset=utf-8",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
       },
+    });
+  }
+  if (url.pathname === "/api/audio") {
+    if (url.searchParams.get("path") !== articlePath) return empty(404);
+    const action = url.searchParams.get("action");
+    if (request.method === "GET") {
+      if (!["manifest", "clip"].includes(action)) return empty(404);
+    } else {
+      if (request.method !== "POST") return empty(405);
+      if (request.headers.get("Origin") !== origin) return empty(403);
+      const token = request.headers
+        .get("Authorization")
+        ?.match(/^Bearer (\S+)$/)?.[1];
+      if (!(await authorized(token, id))) return empty(401);
+      if (Number(request.headers.get("Content-Length")) > 100000)
+        return empty(413);
+    }
+    const body = request.method === "POST" ? await request.text() : undefined;
+    if (body && new TextEncoder().encode(body).length > 100000)
+      return empty(413);
+    const target = new URL("https://internal/narration");
+    target.search = url.search;
+    return env.READS.getByName(
+      preview ? "preview-narration-ml" : "narration-ml",
+    ).fetch(target.href, {
+      method: request.method,
+      ...(request.method === "POST"
+        ? {
+            body,
+            headers: { "Content-Type": "application/json" },
+          }
+        : {}),
     });
   }
   if (request.method !== "POST") return empty(405);
@@ -130,7 +163,8 @@ export async function statsRoute(request, env) {
 
 // Only accessible through the Worker's private binding.
 export class ReadCounts {
-  constructor(state) {
+  constructor(state, env) {
+    this.env = env;
     this.sql = state.storage.sql;
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS totals(day TEXT, path TEXT, views INTEGER, reads INTEGER, finishes INTEGER, PRIMARY KEY(day,path))",
@@ -174,6 +208,10 @@ export class ReadCounts {
     }
   }
   async fetch(request) {
+    if (new URL(request.url).pathname === "/narration") {
+      this.narrations ??= new NarrationStore(this.sql, this.env);
+      return this.narrations.fetch(request);
+    }
     const current = await this.preference(request.headers.get("X-Preference"));
     if (request.method === "POST") {
       if (current === "exclude") return empty(204);

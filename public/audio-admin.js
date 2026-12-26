@@ -1,4 +1,4 @@
-window.setupAudioAdmin = () => {
+window.setupAudioAdmin = (credential) => {
   const $ = (selector) => document.querySelector(selector);
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const script = $("#narration");
@@ -9,6 +9,139 @@ window.setupAudioAdmin = () => {
   const audition = $("#audition");
   const synth = window.speechSynthesis;
   let loaded = false;
+  let sourceSegments = [];
+  let draft = null;
+  let configured = false;
+  let running = false;
+  const gen = $("#generate"),
+    resume = $("#resume-gen"),
+    publish = $("#publish-audio"),
+    progress = $("#generation-progress"),
+    cloudNotice = $("#cloud-notice");
+  async function api(action, data = {}) {
+    const url = `/api/audio?${new URLSearchParams({ action, path: story.value })}`;
+    const response = await fetch(url, {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${credential}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+    const result = await response
+      .json()
+      .catch(() => ({ error: "Please sign in again." }));
+    if (!response.ok) throw Error(result.error || "Request failed");
+    return result;
+  }
+  function estimate() {
+    const chars = Array.from(script.value).length;
+    $("#cost-estimate").textContent =
+      `${chars.toLocaleString()} characters · $${(chars * 0.00003).toFixed(2)} at list price, potentially $0 within the monthly free allowance.`;
+  }
+  function updateGeneration() {
+    estimate();
+    gen.disabled = !configured || !loaded || running;
+    resume.hidden = !draft || draft.generated === draft.segments.length;
+    resume.disabled = running || !configured;
+    publish.disabled =
+      running || !draft || draft.generated !== draft.segments.length;
+    progress.hidden = !draft;
+    if (draft) {
+      progress.max = draft.segments.length;
+      progress.value = draft.generated;
+    }
+  }
+  async function loadStatus() {
+    try {
+      const data = await api("status");
+      configured = data.configured;
+      draft = data.draft;
+      cloudNotice.textContent = !configured
+        ? "Google TTS is not configured. Add the GOOGLE_TTS_SERVICE_ACCOUNT secret in the development preview."
+        : draft
+          ? `Draft: ${draft.generated}/${draft.segments.length} clips ready.`
+          : data.published
+            ? "Published narration is available."
+            : "Ready to generate a draft.";
+      updateGeneration();
+    } catch {
+      cloudNotice.textContent = "Unable to check generation configuration.";
+    }
+  }
+  async function generate() {
+    running = true;
+    updateGeneration();
+    try {
+      for (let i = 0; i < draft.segments.length; i++) {
+        cloudNotice.textContent = `Generating clip ${i + 1} of ${draft.segments.length}…`;
+        const result = await api("generate", {
+          version: draft.version,
+          index: i,
+        });
+        draft.generated = result.generated;
+        updateGeneration();
+      }
+      cloudNotice.textContent =
+        "All clips are ready. Publish when you want readers on this preview to hear them.";
+    } catch (e) {
+      cloudNotice.textContent = `${e.message} Resume to retry this draft.`;
+    } finally {
+      running = false;
+      updateGeneration();
+    }
+  }
+  gen.onclick = async () => {
+    const edited = script.value.trim().split(/\n\s*\n/);
+    if (edited.length !== sourceSegments.length) {
+      cloudNotice.textContent =
+        "Keep the original number of title, heading and paragraph blocks to preserve synchronization.";
+      return;
+    }
+    if (
+      !confirm(
+        "Generate audio using Google Cloud Text-to-Speech? Usage counts toward your Google quota.",
+      )
+    )
+      return;
+    running = true;
+    updateGeneration();
+    try {
+      const segments = sourceSegments.map((source, i) => ({
+        source,
+        text: edited[i],
+      }));
+      const data = await api("start", {
+        voice: $("#cloud-voice").value,
+        segments,
+      });
+      draft = { version: data.version, segments, generated: 0 };
+    } catch (e) {
+      cloudNotice.textContent = e.message;
+      running = false;
+      updateGeneration();
+      return;
+    }
+    await generate();
+  };
+  resume.onclick = generate;
+  publish.onclick = async () => {
+    if (!confirm("Publish this narration on the current environment?")) return;
+    running = true;
+    updateGeneration();
+    try {
+      await api("publish", { version: draft.version });
+      draft = null;
+      cloudNotice.textContent =
+        "Narration published. Open the article to listen.";
+    } catch (e) {
+      cloudNotice.textContent = e.message;
+    } finally {
+      running = false;
+      updateGeneration();
+    }
+  };
   let voices = [];
   let activeSpeech;
   let fileUrl;
@@ -46,22 +179,32 @@ window.setupAudioAdmin = () => {
         doc.querySelector("article .subtitle"),
         ...body.querySelectorAll("h2,h3,p,li,blockquote"),
       ];
-      script.value = parts
+      const blocks = parts
         .filter(
           (el) =>
             el &&
             (!body.contains(el) ||
               !el.parentElement.closest("p,li,blockquote")),
         )
-        .map((el) => el.textContent.trim())
-        .filter(Boolean)
-        .join("\n\n");
+        .filter((el) => el.textContent.trim());
+      sourceSegments = blocks.map((el) => el.textContent.trim());
+      const headingCount = blocks.filter((el) =>
+        /^H[23]$/.test(el.tagName),
+      ).length;
+      const bodyCount = blocks.filter(
+        (el) => body.contains(el) && !/^H[23]$/.test(el.tagName),
+      ).length;
+      $("#segment-breakdown").textContent =
+        `Title and subtitle · ${headingCount} section headings · ${bodyCount} text blocks · Captions excluded`;
+      script.value = sourceSegments.join("\n\n");
       if (!script.value) throw Error();
       script.disabled = false;
       $("#copy-script").disabled = $("#download-script").disabled = false;
       $("#narration-status").textContent =
         `${script.value.length.toLocaleString()} characters extracted. Edits are local to this session.`;
       loaded = true;
+      updateGeneration();
+      void loadStatus();
       refreshVoices();
     } catch {
       $("#narration-status").textContent =
@@ -106,7 +249,10 @@ window.setupAudioAdmin = () => {
     };
   });
   synth?.addEventListener("voiceschanged", refreshVoices);
-  script.oninput = refreshVoices;
+  script.oninput = () => {
+    refreshVoices();
+    estimate();
+  };
   $("#copy-script").onclick = async () => {
     try {
       await navigator.clipboard.writeText(script.value);

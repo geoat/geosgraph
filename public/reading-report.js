@@ -62,7 +62,7 @@
       $("#login").hidden = true;
       $("#admin-content").hidden = signout.hidden = false;
       statusLine.hidden = true;
-      window.setupAudioAdmin();
+      window.setupAudioAdmin(credential);
       setTimeout(clearReport, 900000);
     } catch {
       statusLine.textContent = "Statistics unavailable. Please try again.";

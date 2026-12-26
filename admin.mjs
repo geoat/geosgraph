@@ -105,6 +105,15 @@ ${
 <textarea id="narration" lang="ml" spellcheck="false" disabled></textarea>
 <div class="audio-actions"><button type="button" id="copy-script" disabled>Copy text</button><button type="button" id="download-script" disabled>Download text</button></div>
 <small id="script-notice" aria-live="polite"></small>
+<hr style="border:0;border-top:1px solid #dedcd5;margin:20px 0">
+<h2>Generate synchronized audio</h2>
+<p>Title, subtitle, headings and article paragraphs are separate clips. Keep the same paragraph breaks when editing. Photo captions and credits are skipped.</p>
+<label>Google voice<select id="cloud-voice"><option value="ml-IN-Chirp3-HD-Achernar">Chirp HD · Achernar (female)</option><option value="ml-IN-Chirp3-HD-Charon">Chirp HD · Charon (male)</option><option value="ml-IN-Chirp3-HD-Kore">Chirp HD · Kore (female)</option></select></label>
+<small id="segment-breakdown"></small>
+<small id="cost-estimate"></small>
+<div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
+<progress id="generation-progress" value="0" max="1" style="width:100%" hidden></progress>
+<small id="cloud-notice" aria-live="polite">Checking generation configuration…</small>
 </article>
 <article>
 <h2>Voice preview</h2>
@@ -118,13 +127,13 @@ ${
 <label for="audio-file">Audio file</label>
 <input id="audio-file" type="file" accept="audio/*">
 <audio id="audition" controls hidden preload="metadata"></audio>
-<small id="file-notice" aria-live="polite">Files stay on your device. Publishing and cloud voice generation will be added next.</small>
+<small id="file-notice" aria-live="polite">Files stay on your device. Use the generation controls to publish a synchronized narration.</small>
 </article>
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=1"></script>
-<script src="/reading-report.js?v=3"></script><script src="https://accounts.google.com/gsi/client" async></script>`
+<script src="/audio-admin.js?v=2"></script>
+<script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
 </main></body></html>`;

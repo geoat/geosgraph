@@ -76,3 +76,29 @@ The script can be edited locally, copied or downloaded. Voice samples use
 only installed Malayalam voices reported by the browser. Local audio
 audition uses a temporary browser URL. No file is uploaded or published,
 and no external speech service is enabled.
+
+## Synchronized narration
+
+The Audio tab extracts a title, subtitle, headings and article text, excluding
+galleries, photo captions, credits and controls. Blank lines identify the
+synchronization blocks. Edit pronunciations without changing block boundaries.
+Google Chirp HD creates one MP3 clip per block, leaving the original article
+text in the manifest. The player highlights the original matching block and
+falls back to local device voices when a matching recording is unavailable.
+The current article is Malayalam. The English edition still needs content.
+
+Generation is disabled until a Google Cloud service account JSON is installed
+as GOOGLE_TTS_SERVICE_ACCOUNT in the appropriate Cloudflare environment.
+Enable Cloud Text-to-Speech on the Google Cloud project and configure billing.
+Use a dedicated service account with only the permissions required to synthesize
+speech and consume the API. Do not commit credentials or transmit them in chat.
+For the develop preview, use the Preview secret UI or (after wrangler login):
+npx wrangler preview secret put GOOGLE_TTS_SERVICE_ACCOUNT --name develop < /secure/path/service-account.json
+
+Generate a draft, resume any interrupted generation, then explicitly publish
+it. Draft clips are not public. The current published audio stays intact until
+the full new draft is published. Stored clips and manifests are isolated per
+Cloudflare Preview. List-price estimation assumes $30 per million characters
+before the free allowance. Check the provider's current quota and pricing.
+Run node --test narration.test.mjs statistics.test.mjs to test authorization,
+draft persistence and publication with simulated audio.

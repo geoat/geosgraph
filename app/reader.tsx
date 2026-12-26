@@ -1,6 +1,7 @@
 "use client";
 import { Copy, List, Minus, Moon, Plus, Share2, Sun, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Listen } from "./listen";
 import type { Language } from "./stories";
 import { useReads } from "./use-reads";
 
@@ -140,6 +141,7 @@ export function Reader({
               </div>
             </div>
           </div>
+          <Listen path={path} lang={lang} />
           {children}
         </article>
       </main>

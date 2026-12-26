@@ -610,3 +610,78 @@ body:has(.viewer[open]) {
 .gallery figcaption:has(.photo-credit) {
   row-gap: 14px;
 }
+
+.listen-launch,
+.listen-player {
+  background: var(--tint);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  border-radius: 12px;
+  margin: 0 0 22px;
+  font:
+    15px Arial,
+    "Noto Sans Malayalam Variable",
+    sans-serif;
+}
+.listen-launch,
+.listen-top span,
+.listen-controls,
+.listen-progress,
+.listen-follow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.listen-player {
+  position: sticky;
+  top: 8px;
+  z-index: 12;
+  box-shadow: 0 3px 12px #0001;
+}
+.listen-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.listen-player button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+}
+.listen-player .listen-play {
+  background: var(--accent);
+  color: white;
+  border-radius: 50%;
+  width: 44px;
+}
+.listen-controls {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.listen-controls select {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 5px;
+  border-radius: 5px;
+}
+.listen-progress input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.listen-progress small {
+  white-space: nowrap;
+}
+.listen-follow {
+  font-size: 13px;
+  margin-top: 8px;
+}
+.reading-now {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+  border-radius: 3px;
+  background: var(--tint);
+}
