@@ -144,7 +144,7 @@ ${
 <h2>Generate synchronized audio</h2>
 <p>Only changed text needs new audio. Changing the voice regenerates every clip.</p>
 <label>Google voice<select id="cloud-voice" disabled></select></label>
-<small id="published-info"></small>
+<div class="audio-actions"><button type="button" id="test-google" disabled>Test Google connection</button></div><small id="connection-result" role="status"></small><small id="published-info"></small>
 <small id="segment-breakdown"></small>
 <small id="cost-estimate"></small>
 <div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
@@ -168,7 +168,7 @@ ${
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=6"></script>
+<script src="/audio-admin.js?v=7"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

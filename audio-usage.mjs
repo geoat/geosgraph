@@ -10,10 +10,15 @@ export function usageRequest(env, action = "summary", input = {}) {
 
 export async function meteredSynthesis(env, text, send) {
   const id = crypto.randomUUID();
-  const begin = await usageRequest(env, "begin", {
-    id,
-    characters: Array.from(text).length,
-  });
+  let begin;
+  try {
+    begin = await usageRequest(env, "begin", {
+      id,
+      characters: Array.from(text).length,
+    });
+  } catch {
+    throw Error("Could not record usage");
+  }
   if (!begin.ok) throw Error("Could not record usage");
   // A network interruption leaves an unresolved entry. Never assume a refund.
   const response = await send();
@@ -21,11 +26,14 @@ export async function meteredSynthesis(env, text, send) {
     response.ok ||
     (response.status >= 400 && response.status < 500 && response.status !== 408)
   ) {
-    const result = await usageRequest(
-      env,
-      response.ok ? "confirmed" : "rejected",
-      { id },
-    );
+    let result;
+    try {
+      result = await usageRequest(env, response.ok ? "confirmed" : "rejected", {
+        id,
+      });
+    } catch {
+      throw Error("Could not confirm usage");
+    }
     if (!result.ok) throw Error("Could not confirm usage");
   }
   return response;

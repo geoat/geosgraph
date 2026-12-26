@@ -1,5 +1,5 @@
 import { importPKCS8, SignJWT } from "jose";
-import { meteredSynthesis } from "./audio-usage.mjs";
+import { meteredSynthesis, usageRequest } from "./audio-usage.mjs";
 
 export const articlePath = "/2026/christmas-netherlands/ml";
 const voiceNames = ["Achernar", "Charon", "Kore"];
@@ -65,63 +65,200 @@ export function mp3Duration(base64) {
 }
 const json = (data, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+class SynthesisError extends Error {}
+function failure(message) {
+  return new SynthesisError(message);
+}
+function credential(env) {
+  if (!env?.GOOGLE_TTS_SERVICE_ACCOUNT)
+    throw failure(
+      "Google credential missing. Add GOOGLE_TTS_SERVICE_ACCOUNT to this preview as a Secret.",
+    );
+  let key;
+  try {
+    key = JSON.parse(env.GOOGLE_TTS_SERVICE_ACCOUNT);
+  } catch {
+    throw failure(
+      "Google credential is not valid JSON. Store the complete downloaded service-account JSON file as the secret value.",
+    );
+  }
+  if (
+    key?.type !== "service_account" ||
+    !key.project_id ||
+    typeof key.client_email !== "string" ||
+    typeof key.private_key !== "string"
+  )
+    throw failure(
+      "Google credential is not a service-account key. Download a JSON key from IAM → Service Accounts → Keys. OAuth client credentials will not work.",
+    );
+  return key;
+}
 let access;
-async function synthesize(env, text, voice) {
-  const key = JSON.parse(env.GOOGLE_TTS_SERVICE_ACCOUNT);
+async function authenticate(env, send = fetch) {
+  const key = credential(env);
   const endpoint = "https://oauth2.googleapis.com/token";
   if (
     !access ||
     access.email !== key.client_email ||
+    access.keyId !== key.private_key_id ||
     access.expires < Date.now()
   ) {
-    const assertion = await new SignJWT({
-      scope: "https://www.googleapis.com/auth/cloud-platform",
-    })
-      .setProtectedHeader({ alg: "RS256" })
-      .setIssuer(key.client_email)
-      .setAudience(endpoint)
-      .setIssuedAt()
-      .setExpirationTime("10m")
-      .sign(await importPKCS8(key.private_key, "RS256"));
-    const token = await fetch(endpoint, {
-      method: "POST",
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion,
-      }),
-    });
-    if (!token.ok) throw Error("Google authentication failed");
-    const result = await token.json();
+    let assertion;
+    try {
+      assertion = await new SignJWT({
+        scope: "https://www.googleapis.com/auth/cloud-platform",
+      })
+        .setProtectedHeader({ alg: "RS256" })
+        .setIssuer(key.client_email)
+        .setAudience(endpoint)
+        .setIssuedAt()
+        .setExpirationTime("10m")
+        .sign(await importPKCS8(key.private_key, "RS256"));
+    } catch {
+      throw failure(
+        "Google private key cannot be read. Use the original service-account JSON, including its private_key field.",
+      );
+    }
+    let token;
+    try {
+      token = await send(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          assertion,
+        }),
+      });
+    } catch {
+      throw failure(
+        "Could not reach Google's OAuth token service. Try again shortly.",
+      );
+    }
+    if (!token.ok)
+      throw failure(
+        `Google OAuth authentication failed (HTTP ${token.status}). Check that the service account and its key are active.`,
+      );
+    const value = await token.json().catch(() => null);
+    if (!value?.access_token || !Number.isFinite(value.expires_in))
+      throw failure("Google returned an invalid OAuth token response.");
     access = {
       email: key.client_email,
-      token: result.access_token,
-      expires: Date.now() + Math.max(0, result.expires_in - 60) * 1000,
+      keyId: key.private_key_id,
+      token: value.access_token,
+      expires: Date.now() + Math.max(0, value.expires_in - 60) * 1000,
     };
   }
-  const response = await meteredSynthesis(env, text, () =>
-    fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${access.token}`,
-        "Content-Type": "application/json",
-        "x-goog-user-project": key.project_id,
-      },
-      body: JSON.stringify({
-        input: { text },
-        voice: { languageCode: voice.slice(0, 5), name: voice },
-        audioConfig: { audioEncoding: "MP3" },
-      }),
-    }),
+  return {
+    Authorization: `Bearer ${access.token}`,
+    "x-goog-user-project": key.project_id,
+  };
+}
+async function googleError(response) {
+  const value = await response.json().catch(() => null);
+  const reasons = Array.isArray(value?.error?.details)
+    ? value.error.details.map((d) => d?.reason)
+    : [];
+  const status = response.status;
+  const prefix = `Google Text-to-Speech (HTTP ${status})`;
+  if (reasons.includes("SERVICE_DISABLED"))
+    return failure(
+      `${prefix}: enable the Cloud Text-to-Speech API in the service-account project.`,
+    );
+  if (reasons.includes("BILLING_DISABLED"))
+    return failure(
+      `${prefix}: enable billing for the service-account project.`,
+    );
+  if (status === 403)
+    return failure(
+      `${prefix}: permission denied. Check API enablement, billing and the Service Usage Consumer role in the service-account project.`,
+    );
+  if (status === 401)
+    return failure(
+      `${prefix}: authentication rejected. Check the service-account key.`,
+    );
+  if (status === 429)
+    return failure(
+      `${prefix}: Google rate or resource quota exceeded. Check Cloud Console quotas and retry later.`,
+    );
+  if (status === 400)
+    return failure(
+      `${prefix}: invalid synthesis or voice settings. Use Test Google connection to check the selected voice.`,
+    );
+  return failure(
+    `${prefix}: request failed. Retry later if the service is temporarily unavailable.`,
   );
-  if (!response.ok) throw Error(`Google TTS returned HTTP ${response.status}`);
-  const result = await response.json();
-  if (
-    typeof result.audioContent !== "string" ||
-    !result.audioContent ||
-    result.audioContent.length > 1000000
-  )
-    throw Error("Invalid or oversized audio segment");
-  return result.audioContent;
+}
+export async function testGoogleConnection(env, voice, send = fetch) {
+  const headers = await authenticate(env, send);
+  const language = voice.slice(0, 5);
+  let response;
+  try {
+    response = await send(
+      `https://texttospeech.googleapis.com/v1/voices?languageCode=${language}`,
+      { headers },
+    );
+  } catch {
+    throw failure("Could not reach the Google Text-to-Speech voices API.");
+  }
+  if (!response.ok) throw await googleError(response);
+  const value = await response.json().catch(() => null);
+  if (!Array.isArray(value?.voices))
+    throw failure("Google returned an invalid voice list.");
+  if (!value.voices.some((v) => v.name === voice))
+    throw failure(
+      "Google authenticated successfully, but the selected Chirp voice is not listed for this language.",
+    );
+  try {
+    const ledger = await usageRequest(env);
+    if (!ledger.ok) throw Error();
+  } catch {
+    throw failure(
+      "Google connection passed, but the Cloudflare audio usage database is unavailable. No audio was generated.",
+    );
+  }
+  return { connected: true };
+}
+async function synthesize(env, text, voice) {
+  const headers = await authenticate(env);
+  let response;
+  try {
+    response = await meteredSynthesis(env, text, () =>
+      fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          input: { text },
+          voice: { languageCode: voice.slice(0, 5), name: voice },
+          audioConfig: { audioEncoding: "MP3" },
+        }),
+      }),
+    );
+  } catch (error) {
+    // Only our own fixed diagnostic code is exposed. Never forward provider
+    // response bodies, stack traces, service-account IDs or credential data.
+    if (error?.message === "Could not record usage")
+      throw failure(
+        "Cloudflare usage recording failed before synthesis. No request was sent to Google.",
+      );
+    if (error?.message === "Could not confirm usage")
+      throw failure(
+        "Cloudflare could not confirm Google usage. Check the pending characters before retrying.",
+      );
+    throw failure(
+      "Synthesis request or usage tracking failed. Check Test Google connection and pending usage before retrying.",
+    );
+  }
+  if (!response.ok) throw await googleError(response);
+  const value = await response.json().catch(() => null);
+  if (typeof value?.audioContent !== "string" || !value.audioContent)
+    throw failure(
+      "Google responded successfully but returned no audio. Usage may still have been charged.",
+    );
+  if (value.audioContent.length > 1000000)
+    throw failure(
+      "Google's audio clip exceeds the storage limit. The article block needs to be shorter.",
+    );
+  return value.audioContent;
 }
 
 function matchesEdition(draft, edition) {
@@ -301,6 +438,27 @@ export class NarrationStore {
       return json({ error: "Not found" }, 404);
     }
     if (!data) return json({ error: "Invalid request" }, 400);
+    if (action === "test-connection") {
+      const code = languageCodes[data.edition?.lang];
+      if (
+        !code ||
+        !voiceNames.some((name) => data.voice === `${code}-Chirp3-HD-${name}`)
+      )
+        return json({ error: "Invalid voice selection." }, 400);
+      try {
+        return json(await testGoogleConnection(this.env, data.voice));
+      } catch (error) {
+        return json(
+          {
+            error:
+              error instanceof SynthesisError
+                ? error.message
+                : "Connection test failed unexpectedly.",
+          },
+          502,
+        );
+      }
+    }
     const draft = this.state("draft");
     if (action === "status")
       return json({
@@ -443,7 +601,10 @@ export class NarrationStore {
           draft.voice,
         );
         const duration = mp3Duration(mp3);
-        if (!duration) throw Error("Invalid MP3");
+        if (!duration)
+          throw failure(
+            "Google returned an audio clip that could not be decoded as MP3. Check pending and consumed usage before retrying.",
+          );
         this.sql.exec(
           "INSERT INTO narration_clips VALUES(?,?,?)",
           draft.version,
@@ -460,9 +621,10 @@ export class NarrationStore {
       } catch (error) {
         return json(
           {
-            error: error.message?.startsWith("Google")
-              ? error.message
-              : "Audio generation failed. Check the preview credential and API configuration.",
+            error:
+              error instanceof SynthesisError
+                ? error.message
+                : "Audio storage or processing failed. The Google request may have consumed characters. Check the usage panel before retrying.",
           },
           502,
         );

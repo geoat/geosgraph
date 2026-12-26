@@ -166,7 +166,27 @@ window.setupAudioAdmin = (credential) => {
       return "This exceeds the estimated free allowance and may incur charges. ";
     return "";
   }
+  let testing = false;
+  const testGoogle = $("#test-google");
+  testGoogle.onclick = async () => {
+    testing = true;
+    updateGeneration();
+    $("#connection-result").textContent =
+      "Checking service-account authentication, voice and usage storage…";
+    try {
+      await api("test-connection", { voice: cloudVoice.value });
+      $("#connection-result").textContent =
+        "Google authentication, selected voice and usage storage passed. No synthesis characters were used.";
+    } catch (error) {
+      $("#connection-result").textContent = error.message;
+    } finally {
+      testing = false;
+      updateGeneration();
+    }
+  };
   function updateGeneration() {
+    testGoogle.disabled = loading || running || testing || !loaded;
+
     forecast();
     $("#cost-estimate").textContent = quote
       ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
@@ -191,19 +211,20 @@ window.setupAudioAdmin = (credential) => {
       previewSource.value = "local";
     }
     openPreview.disabled = !loaded || loading;
-    story.disabled = loading || running || !catalog.length;
-    cloudVoice.disabled = loading || running || !loaded;
+    story.disabled = testing || loading || running || !catalog.length;
+    cloudVoice.disabled = testing || loading || running || !loaded;
     gen.disabled =
       !loaded ||
       loading ||
       running ||
+      testing ||
       !quote ||
       quote.unchanged ||
       (!configured && quote.newCharacters > 0);
     resume.hidden = !matches || complete;
-    resume.disabled = running || loading || !configured;
+    resume.disabled = testing || running || loading || !configured;
     publish.hidden = !complete;
-    publish.disabled = running || loading || !complete;
+    publish.disabled = testing || running || loading || !complete;
     progress.hidden = !matches;
     if (draft) {
       progress.max = draft.segments.length;
@@ -379,6 +400,7 @@ window.setupAudioAdmin = (credential) => {
       : "No matching local voice is available in this browser.";
   }
   async function selectEdition() {
+    $("#connection-result").textContent = "";
     hidePreview();
     stopSpeech();
     audition.pause();
@@ -449,7 +471,10 @@ window.setupAudioAdmin = (credential) => {
   window.setInterval(refreshIfVisible, 60000);
   document.addEventListener("visibilitychange", refreshIfVisible);
   story.onchange = () => void selectEdition();
-  cloudVoice.onchange = () => void loadQuote();
+  cloudVoice.onchange = () => {
+    $("#connection-result").textContent = "";
+    void loadQuote();
+  };
   function stopSpeech() {
     if (activeSpeech) {
       activeSpeech.onend = activeSpeech.onerror = null;

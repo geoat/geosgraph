@@ -110,7 +110,9 @@ export async function statsRoute(request, env) {
     if (!edition) return empty(404);
     if (
       request.method === "POST" &&
-      ["quote", "start", "generate", "publish"].includes(action)
+      ["quote", "start", "generate", "publish", "test-connection"].includes(
+        action,
+      )
     ) {
       const input = await new Response(body || "{}").json().catch(() => null);
       if (!input || typeof input !== "object") return empty(400);
