@@ -55,13 +55,14 @@ test("private statistics and write-only counters", async () => {
   };
   const origin = "https://geosgraph.org";
   const path = "/2026/christmas-netherlands/ml";
-  const post = (url, event, from = origin, cf) => {
+  const post = (url, event, from = origin, cf, cookie = "") => {
     const body = JSON.stringify({ event, path, country: "US", region: "Fake" });
     const req = new Request(origin + url, {
       method: "POST",
       body,
       headers: {
         Origin: from,
+        Cookie: cookie,
         "Content-Length": String(body.length),
         "Content-Type": "application/json",
         Authorization: "Bearer invalid",
@@ -112,5 +113,41 @@ test("private statistics and write-only counters", async () => {
   );
   assert.equal(report.find((r) => r.country === "IN" && !r.region).views, 1);
   assert.equal(report.find((r) => r.country === "NL").views, 1);
+  const issued = await store.fetch(new Request("https://internal/report"));
+  const value = issued.headers.get("set-cookie");
+  assert.match(value, /Secure; HttpOnly; SameSite=Strict/);
+  const cookie = value.split(";")[0];
+  const send = (event, c) => post("/api/read", event, origin, undefined, c);
+  const totals = () =>
+    db
+      .prepare(
+        "SELECT sum(views),sum(reads),sum(finishes) FROM regional_totals",
+      )
+      .get();
+  const before = totals();
+  store.key = undefined;
+  for (const event of ["view", "read", "finish"])
+    assert.equal((await send(event, cookie)).status, 204);
+  assert.deepEqual(totals(), before);
+  assert.equal(
+    (await post("/api/stats", "view", origin, undefined, cookie)).status,
+    401,
+  );
+  const counted = await store.fetch(
+    new Request("https://internal/report", {
+      headers: { "X-Reading-Mode": "count" },
+    }),
+  );
+  const countCookie = counted.headers.get("set-cookie").split(";")[0];
+  for (const c of [
+    countCookie,
+    `${cookie}x`,
+    "__Host-geosgraph-reads=true",
+    "",
+  ]) {
+    const res = await send("view", c);
+    assert.equal(res.headers.has("set-cookie"), false);
+  }
+  assert.equal(totals()["sum(views)"], before["sum(views)"] + 4);
   db.close();
 });

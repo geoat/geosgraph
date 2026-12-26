@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
 
 const origin = "https://geosgraph.org";
@@ -13,6 +13,8 @@ const headers = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
 };
+const cookieName = "__Host-geosgraph-reads";
+const lifetime = 180 * 86400;
 const empty = (status) => new Response(null, { status, headers });
 
 export async function authorized(token, clientId, keySet = keys) {
@@ -56,16 +58,30 @@ export async function statsRoute(request, env) {
   }
   if (request.method !== "POST") return empty(405);
   if (request.headers.get("Origin") !== origin) return empty(403);
+  const tokenCookie = request.headers
+    .get("Cookie")
+    ?.split(";")
+    .map((v) => v.trim())
+    .find((v) => v.startsWith(`${cookieName}=`))
+    ?.slice(cookieName.length + 1);
+  const preferenceHeaders = new Headers();
+  if (
+    tokenCookie &&
+    tokenCookie.length <= 512 &&
+    /^[A-Za-z0-9_.-]+$/.test(tokenCookie)
+  )
+    preferenceHeaders.set("X-Preference", tokenCookie);
   const counts = () => env.READS.getByName("articles");
   if (url.pathname === "/api/stats") {
     const token = request.headers
       .get("Authorization")
       ?.match(/^Bearer (\S+)$/)?.[1];
     if (!(await authorized(token, id))) return empty(401);
-    const report = await counts().fetch("https://internal/report");
-    return new Response(report.body, {
-      status: report.status,
-      headers: { ...headers, "Content-Type": "application/json" },
+    const mode = request.headers.get("X-Reading-Mode");
+    if (mode && !["exclude", "count"].includes(mode)) return empty(400);
+    if (mode) preferenceHeaders.set("X-Reading-Mode", mode);
+    return counts().fetch("https://internal/report", {
+      headers: preferenceHeaders,
     });
   }
   if (
@@ -92,6 +108,7 @@ export async function statsRoute(request, env) {
       : "";
   return counts().fetch("https://internal/count", {
     method: "POST",
+    headers: preferenceHeaders,
     body: JSON.stringify({
       path: data.path,
       event: data.event,
@@ -113,8 +130,43 @@ export class ReadCounts {
       views INTEGER, reads INTEGER, finishes INTEGER,
       PRIMARY KEY(day,path,country,region))`);
   }
+  signingKey() {
+    if (!this.key) {
+      this.sql.exec(
+        "CREATE TABLE IF NOT EXISTS preferences_key(id INTEGER PRIMARY KEY, secret TEXT NOT NULL)",
+      );
+      const [row] = this.sql
+        .exec("SELECT secret FROM preferences_key WHERE id=1")
+        .toArray();
+      const key = row
+        ? base64url.decode(row.secret)
+        : crypto.getRandomValues(new Uint8Array(32));
+      if (!row)
+        this.sql.exec(
+          "INSERT INTO preferences_key VALUES(1,?)",
+          base64url.encode(key),
+        );
+      this.key = key;
+    }
+    return this.key;
+  }
+  async preference(token) {
+    if (!token) return null;
+    try {
+      const { payload } = await jwtVerify(token, this.signingKey(), {
+        algorithms: ["HS256"],
+        audience: "reading-preference",
+        requiredClaims: ["exp"],
+      });
+      return ["exclude", "count"].includes(payload.mode) ? payload.mode : null;
+    } catch {
+      return null;
+    }
+  }
   async fetch(request) {
+    const current = await this.preference(request.headers.get("X-Preference"));
     if (request.method === "POST") {
+      if (current === "exclude") return empty(204);
       const { path, event, country, region } = await request.json();
       this.sql.exec(
         `INSERT INTO regional_totals VALUES(date('now'),?,?,?,?,?,?)
@@ -129,6 +181,22 @@ export class ReadCounts {
       );
       return empty(204);
     }
+    // The Worker only calls this branch after verifying the owner's Google ID.
+    const change = request.headers.get("X-Reading-Mode");
+    const mode = change || current || "exclude";
+    const token = await new SignJWT({ mode })
+      .setProtectedHeader({ alg: "HS256" })
+      .setAudience("reading-preference")
+      .setExpirationTime(Math.floor(Date.now() / 1000) + lifetime)
+      .sign(this.signingKey());
+    const options = {
+      headers: {
+        ...headers,
+        "X-Reading-Mode": mode,
+        "Set-Cookie": `${cookieName}=${token}; Max-Age=${lifetime}; Path=/; Secure; HttpOnly; SameSite=Strict`,
+      },
+    };
+    if (change) return new Response(null, { ...options, status: 204 });
     return Response.json(
       this.sql
         .exec(
@@ -140,6 +208,7 @@ export class ReadCounts {
            ORDER BY day DESC,path,country,region`,
         )
         .toArray(),
+      options,
     );
   }
 }

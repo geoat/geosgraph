@@ -13,7 +13,7 @@ export function useReads(path: string) {
       sent.add(event);
       void fetch("/api/read", {
         method: "POST",
-        credentials: "omit",
+        credentials: "same-origin",
         referrerPolicy: "origin",
         keepalive: true,
         headers: { "Content-Type": "application/json" },

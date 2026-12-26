@@ -23,6 +23,41 @@
         return;
       }
       const rows = await response.json();
+      const toggle = $("#exclude"),
+        notice = $("#preference");
+      function updatePreference(result) {
+        const mode = result.headers.get("X-Reading-Mode");
+        toggle.disabled = !mode;
+        toggle.checked = mode === "exclude";
+        notice.textContent = !mode
+          ? "Preference unavailable."
+          : toggle.checked
+            ? "Visits stay excluded after sign-out for up to 180 days."
+            : "Visits in this browser will count.";
+      }
+      updatePreference(response);
+      toggle.onchange = async () => {
+        const desired = toggle.checked;
+        toggle.disabled = true;
+        notice.textContent = "Saving…";
+        try {
+          const saved = await fetch("/api/stats", {
+            method: "POST",
+            cache: "no-store",
+            headers: {
+              Authorization: `Bearer ${credential}`,
+              "X-Reading-Mode": desired ? "exclude" : "count",
+            },
+          });
+          if (!saved.ok) throw Error();
+          updatePreference(saved);
+        } catch {
+          toggle.checked = !desired;
+          toggle.disabled = false;
+          notice.textContent =
+            "Could not confirm the change. Sign in again to check.";
+        }
+      };
       dashboard(rows, response.headers.get("Date"));
       $("#login").hidden = true;
       $("section").hidden = signout.hidden = false;

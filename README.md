@@ -40,3 +40,10 @@ saving IP addresses, coordinates or reader IDs. Older counts remain in
 totals and appear under Unknown alongside events with missing location.
 New events go only to regional_totals. Both tables feed the 30-day report.
 Select a country for regional rankings or a metric to switch both charts.
+
+Signing in as the owner defaults to excluding visits in this browser profile.
+The dashboard switch persists across sign-outs in a signed HttpOnly cookie
+for 180 days from sign-in or a change. Clearing cookies removes this preference.
+The Durable Object generates and persists one signing key in preferences_key.
+The cookie only controls counting. Access to reports still requires Google
+authentication. The preference affects future events only.

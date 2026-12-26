@@ -49,6 +49,8 @@ ${
     ? `<div id="login"><div id="g_id_onload" data-client_id="${id}" data-callback="showReport" data-auto_prompt="false"></div>
 <div class="g_id_signin" data-type="standard"></div></div>
 <section hidden>
+<div style="margin-bottom:20px"><label style="display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:15px"><input type="checkbox" id="exclude" style="width:20px;height:20px;accent-color:#a54726">Exclude my visits in this browser</label>
+<small id="preference" aria-live="polite"></small></div>
 <form>
 <label>Period<select id="period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option></select></label>
 <label>Country<select id="country"></select></label>
@@ -71,7 +73,7 @@ ${
 </details>
 <footer>Dates use UTC. Locations are approximate. Unknown includes visits before location tracking began and visits without location data. A read means 30 visible seconds. A finish also requires reaching 90% of the article. Reloads count separately.</footer>
 </section>
-<script src="/reading-report.js"></script><script src="https://accounts.google.com/gsi/client" async></script>`
+<script src="/reading-report.js?v=2"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
 </main></body></html>`;
