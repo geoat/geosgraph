@@ -10,7 +10,8 @@
     "format": "biome format --write",
     "build:worker": "WORKERS_BUILD=1 next build",
     "deploy": "npm run build:worker && wrangler deploy",
-    "preview": "npm run build:worker && wrangler dev"
+    "preview:local": "npm run build:worker && wrangler dev",
+    "preview": "npm run build:worker && wrangler preview --config wrangler.jsonc"
   },
   "dependencies": {
     "@fontsource-variable/newsreader": "^6.0.0",

@@ -4,6 +4,7 @@
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
   "main": "worker.mjs",
+  "previews": {},
   "vars": {
     "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
   },

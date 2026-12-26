@@ -47,3 +47,21 @@ for 180 days from sign-in or a change. Clearing cookies removes this preference.
 The Durable Object generates and persists one signing key in preferences_key.
 The cookie only controls counting. Access to reports still requires Google
 authentication. The preference affects future events only.
+
+## Cloudflare branch previews
+
+Use develop for testing and keep main as the production branch. In the
+geosgraph Worker build settings, enable Preview Builds for develop.
+Use npm run build as the build command (Workers Builds sets WORKERS_CI=1),
+npx wrangler preview --config wrangler.jsonc for previews, and
+npx wrangler deploy for production only.
+
+The blog uses worker.mjs and Next.js assets in out/. The production-only
+origin check disables admin login and statistics on preview hosts.
+Preview URLs can be public. Share only content suitable for review.
+
+Run npm ci, npm run lint, node --test statistics.test.mjs and npm run
+build:worker locally. Check the bundle with npx wrangler deploy --dry-run.
+Use npm run preview:local for local testing. After wrangler login, run
+npm run preview from develop to publish a branch preview. Open the URL
+reported by Cloudflare and check / and /2026/christmas-netherlands/ml.
