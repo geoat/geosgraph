@@ -8,13 +8,19 @@ import {
 } from "../../../stories";
 export function generateStaticParams() {
   return stories.flatMap((s) =>
-    editions(s).map((lang) => ({ slug: s.slug, lang })),
+    editions(s).map((lang) => ({
+      year: s.date.slice(0, 4),
+      slug: s.slug,
+      lang,
+    })),
   );
 }
-type Props = { params: Promise<{ slug: string; lang: string }> };
+type Props = { params: Promise<{ year: string; slug: string; lang: string }> };
 async function resolve({ params }: Props) {
-  const { slug, lang } = await params;
-  const story = stories.find((s) => s.slug === slug);
+  const { year, slug, lang } = await params;
+  const story = stories.find(
+    (s) => s.date.slice(0, 4) === year && s.slug === slug,
+  );
   if (!story) notFound();
   const language = editions(story).find((l) => l === lang);
   if (!language) notFound();

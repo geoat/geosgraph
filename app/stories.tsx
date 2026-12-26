@@ -15,7 +15,7 @@ import { Reader } from "./reader";
 const siteOrigin = process.env.NEXT_PUBLIC_SITE_URL || "https://geosgraph.org";
 export const stories = [
   {
-    slug: "christmas-in-the-netherlands",
+    slug: "christmas-netherlands",
     date: "2026-12-24",
     author: { ml: "അരുൺ ജിയോ തോമസ്", en: "Arun Geo Thomas" },
     portrait: "/christmas/pic-000.jpg",
@@ -59,7 +59,7 @@ export function read(story: Story, lang: Language) {
       wordsPerMinute: lang === "ml" ? 135 : 210,
     }).minutes,
   );
-  const path = `/articles/${story.slug}/${lang}`;
+  const path = `/${story.date.slice(0, 4)}/${story.slug}/${lang}`;
   return { story, lang, title, subtitle, path, body, minutes, sections };
 }
 export function metadataFor({
@@ -77,7 +77,10 @@ export function metadataFor({
     alternates: {
       canonical: url(path),
       languages: Object.fromEntries(
-        editions(story).map((l) => [l, url(`/articles/${story.slug}/${l}`)]),
+        editions(story).map((l) => [
+          l,
+          url(`/${story.date.slice(0, 4)}/${story.slug}/${l}`),
+        ]),
       ),
     },
     openGraph: {
