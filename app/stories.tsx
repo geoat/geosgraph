@@ -25,11 +25,7 @@ export const stories = [
       "/christmas/pic-008.jpg": "Nitin P Prasad",
       "/christmas/pic-001.jpg": "Rahul Prasad",
       "/christmas/pic-002.jpg": "Rahul Prasad",
-      "/christmas/pic-003.jpg": "Arun Geo Thomas",
-      "/christmas/pic-004.jpg": "Arun Geo Thomas",
-      "/christmas/pic-005.jpg": "Arun Geo Thomas",
       "/christmas/pic-009.jpg": "Internet",
-      "/christmas/pic-010.jpg": "Arun Geo Thomas",
     } as Record<string, string>,
     locations: {
       "/christmas/pic-004.jpg": "Eindhoven",
