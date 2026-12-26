@@ -23,7 +23,6 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 .tabs button[aria-selected=true]{border-bottom-color:#a54726;color:#a54726}
 .audio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
 .audio-grid article{min-width:0}
-#audio-panel textarea{width:100%;resize:vertical;min-height:180px;background:#fbfaf6;border:1px solid #dedcd5;padding:12px;border-radius:8px;color:inherit;font:inherit}
 #audio-panel audio{width:100%;margin-top:16px}
 #audio-panel input[type=file]{max-width:100%;font:inherit;margin-top:8px}
 .audio-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -99,8 +98,8 @@ ${
 </section>
 <section id="audio-panel" role="tabpanel" aria-labelledby="audio-tab" hidden>
 <h2>Article narration</h2>
-<label>Article<select id="audio-story"><option value="/2026/christmas-netherlands/ml">Christmas in the Netherlands · Malayalam</option></select></label>
-<p id="narration-status" role="status">Open this tab to prepare the narration text.</p>
+<label>Article and language<select id="audio-story" disabled><option>Loading articles…</option></select></label>
+<p id="narration-status" role="status">Open this tab to load available articles.</p>
 <article id="sync-preview">
 <h2>Synchronized article preview</h2>
 <p>Test the actual reader and follow the highlighted text. Draft playback is private and does not count toward reading statistics.</p>
@@ -114,25 +113,19 @@ ${
 </article>
 <div class="audio-grid">
 <article>
-<h2>Narration script</h2>
-<p>Extract the article's title, subtitle and text for translation or text-to-speech.</p>
-<label for="narration">Editable narration text</label>
-<textarea id="narration" lang="ml" spellcheck="false" disabled></textarea>
-<div class="audio-actions"><button type="button" id="copy-script" disabled>Copy text</button><button type="button" id="download-script" disabled>Download text</button></div>
-<small id="script-notice" aria-live="polite"></small>
-<hr style="border:0;border-top:1px solid #dedcd5;margin:20px 0">
 <h2>Generate synchronized audio</h2>
-<p>Title, subtitle, headings and article paragraphs are separate clips. Keep the same paragraph breaks when editing. Photo captions and credits are skipped.</p>
-<label>Google voice<select id="cloud-voice"><option value="ml-IN-Chirp3-HD-Achernar">Chirp HD · Achernar (female)</option><option value="ml-IN-Chirp3-HD-Charon">Chirp HD · Charon (male)</option><option value="ml-IN-Chirp3-HD-Kore">Chirp HD · Kore (female)</option></select></label>
+<p>Audio is derived directly from the article. Titles, headings and paragraphs are separate clips. Captions, credits and location tags are skipped. Unchanged clips are reused automatically.</p>
+<label>Google voice<select id="cloud-voice" disabled></select></label>
+<small id="published-info"></small>
 <small id="segment-breakdown"></small>
 <small id="cost-estimate"></small>
-<div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
+<div class="audio-actions"><button type="button" id="generate" disabled>Generate replacement</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish replacement</button></div>
 <progress id="generation-progress" value="0" max="1" style="width:100%" hidden></progress>
 <small id="cloud-notice" aria-live="polite">Checking generation configuration…</small>
 </article>
 <article>
 <h2>Voice preview</h2>
-<p>Try a short sample using a Malayalam voice installed on this device.</p>
+<p>Try a short sample using a matching voice installed on this device.</p>
 <label>Local voice<select id="local-voice" disabled></select></label>
 <div class="audio-actions"><button id="speak" type="button" disabled>Play sample</button><button id="stop-speech" type="button" disabled>Stop</button></div>
 <small id="voice-notice" aria-live="polite"></small>
@@ -147,7 +140,7 @@ ${
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=3"></script>
+<script src="/audio-admin.js?v=4"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

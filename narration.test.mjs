@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { articlePath, NarrationStore } from "./narration.mjs";
+import {
+  articlePath,
+  mp3Duration,
+  NarrationStore,
+  narrationObjectName,
+} from "./narration.mjs";
 import worker from "./worker.mjs";
 
 test("drafts resume, publish only when complete and serve synchronized clips", async () => {
@@ -28,14 +33,26 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
         body ? { method: "POST", body: JSON.stringify(body) } : {},
       ),
     );
-  const segments = [
-    { source: "Heading", text: "Heading" },
-    { source: "Original", text: "Pronunciation adjusted" },
-  ];
+  const edition = {
+    path: articlePath,
+    lang: "ml",
+    date: "2026-12-24",
+    segments: [
+      { type: "heading", text: "Heading" },
+      { type: "paragraph", text: "Original" },
+    ],
+  };
+  const voice = "ml-IN-Chirp3-HD-Charon";
+  const request = { edition, voice };
+  const quote = await (await route("quote", request)).json();
+  assert.deepEqual(quote, {
+    reused: 0,
+    total: 2,
+    newCharacters: 15,
+    unchanged: false,
+  });
   assert.equal((await route("manifest")).status, 404);
-  const { version } = await (
-    await route("start", { voice: "ml-IN-Chirp3-HD-Charon", segments })
-  ).json();
+  const { version } = await (await route("start", request)).json();
   assert.equal((await route("publish", { version })).status, 409);
   await route("generate", { version, index: 0 });
   await route("generate", { version, index: 0 });
@@ -70,8 +87,59 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   const clip = await route("clip", null, `&version=${version}&index=1`);
   assert.equal(clip.headers.get("content-type"), "audio/mpeg");
   assert.equal(await clip.text(), "test audio");
-  await route("start", { voice: "ml-IN-Chirp3-HD-Charon", segments });
+  assert.ok(manifest.generatedAt);
+  assert.ok(manifest.contentHash);
+  assert.equal(manifest.language, "ml");
+  assert.deepEqual(await (await route("start", request)).json(), {
+    unchanged: true,
+  });
+  const changed = {
+    ...edition,
+    segments: [
+      ...edition.segments.slice(0, 1),
+      { type: "paragraph", text: "Changed" },
+    ],
+  };
+  const replacement = { edition: changed, voice };
+  assert.deepEqual(await (await route("quote", replacement)).json(), {
+    reused: 1,
+    total: 2,
+    newCharacters: 7,
+    unchanged: false,
+  });
+  const next = await (await route("start", replacement)).json();
+  assert.equal(next.generated, 1);
   assert.equal((await (await route("manifest")).json()).version, version);
+  await route("generate", { version: next.version, index: 0 });
+  assert.equal(calls, 2);
+  assert.equal((await route("publish", { version: next.version })).status, 409);
+  await route("generate", { version: next.version, index: 1 });
+  assert.equal(calls, 3);
+  assert.equal(
+    (await route("publish", { version: next.version, edition })).status,
+    409,
+  );
+  assert.equal(
+    (await route("publish", { version: next.version, edition: changed }))
+      .status,
+    200,
+  );
+  assert.equal((await (await route("manifest")).json()).version, next.version);
+  assert.deepEqual(
+    db
+      .prepare("SELECT DISTINCT version FROM narration_clips")
+      .all()
+      .map((row) => row.version),
+    [next.version],
+  );
+  assert.equal(
+    (await route("clip", null, `&version=${version}&index=0`)).status,
+    404,
+  );
+  const otherVoice = await (
+    await route("quote", { edition: changed, voice: "ml-IN-Chirp3-HD-Kore" })
+  ).json();
+  assert.equal(otherVoice.reused, 0);
   db.close();
 });
 test("audio mutation requires Google authorization", async () => {
@@ -115,4 +183,67 @@ test("audio mutation requires Google authorization", async () => {
       401,
     );
   }
+});
+
+test("audio namespaces and MP3 duration metadata", () => {
+  assert.notEqual(
+    narrationObjectName(articlePath, false),
+    narrationObjectName(articlePath, true),
+  );
+  assert.notEqual(
+    narrationObjectName(articlePath, true),
+    narrationObjectName("/2026/christmas-netherlands/en", true),
+  );
+  assert.notEqual(
+    narrationObjectName(articlePath, true),
+    narrationObjectName("/2026/other/ml", true),
+  );
+  const frame = Buffer.alloc(417);
+  frame.set([0xff, 0xfb, 0x90, 0x00]);
+  assert.equal(
+    mp3Duration(Buffer.concat([frame, frame]).toString("base64")),
+    0.052,
+  );
+  assert.equal(mp3Duration(btoa("not an mp3")), null);
+});
+
+test("public audio only allocates known, independently keyed editions", async () => {
+  const origin = "https://develop-geosgraph.test.workers.dev";
+  const names = [];
+  const env = {
+    IS_PREVIEW: "1",
+    ASSETS: {
+      fetch: () =>
+        Response.json([
+          { path: articlePath },
+          { path: "/2026/christmas-netherlands/en" },
+        ]),
+    },
+    READS: {
+      getByName: (name) => {
+        names.push(name);
+        return { fetch: () => new Response(null, { status: 404 }) };
+      },
+    },
+  };
+  for (const path of [
+    articlePath,
+    "/2026/christmas-netherlands/en",
+    "/2026/unknown/ml",
+  ])
+    assert.equal(
+      (
+        await worker.fetch(
+          new Request(
+            `${origin}/api/audio?action=manifest&path=${encodeURIComponent(path)}`,
+          ),
+          env,
+        )
+      ).status,
+      404,
+    );
+  assert.deepEqual(names, [
+    narrationObjectName(articlePath, true),
+    narrationObjectName("/2026/christmas-netherlands/en", true),
+  ]);
 });

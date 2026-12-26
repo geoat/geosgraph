@@ -1,7 +1,6 @@
 window.setupAudioAdmin = (credential) => {
   const $ = (selector) => document.querySelector(selector);
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-  const script = $("#narration");
   const story = $("#audio-story");
   const voice = $("#local-voice");
   const speak = $("#speak");
@@ -9,7 +8,12 @@ window.setupAudioAdmin = (credential) => {
   const audition = $("#audition");
   const synth = window.speechSynthesis;
   let loaded = false;
-  let sourceSegments = [];
+  let catalog = [];
+  let edition = null;
+  let quote = null;
+  let quoteRequest = 0;
+  let loading = false;
+  const cloudVoice = $("#cloud-voice");
   let draft = null;
   let configured = false;
   let running = false;
@@ -78,13 +82,10 @@ window.setupAudioAdmin = (credential) => {
     if (!response.ok) throw Error(result.error || "Request failed");
     return result;
   }
-  function estimate() {
-    const chars = Array.from(script.value).length;
-    $("#cost-estimate").textContent =
-      `${chars.toLocaleString()} characters · $${(chars * 0.00003).toFixed(2)} at list price, potentially $0 within the monthly free allowance.`;
-  }
   function updateGeneration() {
-    estimate();
+    $("#cost-estimate").textContent = quote
+      ? `${quote.reused} of ${quote.total} clips reused · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
+      : "Checking which clips can be reused…";
     previewSource.options[1].disabled =
       running || !draft || draft.generated !== draft.segments.length;
     previewSource.options[2].disabled = !published;
@@ -92,17 +93,48 @@ window.setupAudioAdmin = (credential) => {
       hidePreview();
       previewSource.value = "local";
     }
-    openPreview.disabled = !loaded;
-    gen.disabled = !configured || !loaded || running;
+    openPreview.disabled = !loaded || loading;
+    story.disabled = loading || running || !catalog.length;
+    cloudVoice.disabled = loading || running || !loaded;
+    gen.disabled =
+      !loaded ||
+      loading ||
+      running ||
+      !quote ||
+      quote.unchanged ||
+      (!configured && quote.newCharacters > 0);
     resume.hidden = !draft || draft.generated === draft.segments.length;
-    resume.disabled = running || !configured;
+    resume.disabled = running || loading || !configured;
     publish.disabled =
-      running || !draft || draft.generated !== draft.segments.length;
+      running || loading || !draft || draft.generated !== draft.segments.length;
     progress.hidden = !draft;
     if (draft) {
       progress.max = draft.segments.length;
       progress.value = draft.generated;
     }
+  }
+  async function loadQuote() {
+    const id = ++quoteRequest;
+    quote = null;
+    updateGeneration();
+    try {
+      const result = await api("quote", { voice: cloudVoice.value });
+      if (id !== quoteRequest) return;
+      quote = result;
+      if (quote.unchanged && !draft)
+        cloudNotice.textContent =
+          "The published narration already matches this article and voice.";
+    } catch (e) {
+      if (id === quoteRequest) cloudNotice.textContent = e.message;
+    } finally {
+      if (id === quoteRequest) updateGeneration();
+    }
+  }
+  function showPublished(info) {
+    const node = $("#published-info");
+    node.textContent = info
+      ? `Published · ${info.generatedAt ? new Date(info.generatedAt).toLocaleString() : "Generation date unavailable"} · ${info.voice || "Unknown voice"}${info.durationSeconds == null ? "" : ` · ${Math.floor(info.durationSeconds / 60)}m ${info.durationSeconds % 60}s`}`
+      : "No published narration yet.";
   }
   async function loadStatus() {
     try {
@@ -110,14 +142,15 @@ window.setupAudioAdmin = (credential) => {
       configured = data.configured;
       draft = data.draft;
       published = data.published;
+      showPublished(data.publishedInfo);
       cloudNotice.textContent = !configured
         ? "Google TTS is not configured. Add the GOOGLE_TTS_SERVICE_ACCOUNT secret in the development preview."
         : draft
           ? `Draft: ${draft.generated}/${draft.segments.length} clips ready.`
           : data.published
             ? "Published narration is available."
-            : "Ready to generate a draft.";
-      updateGeneration();
+            : "Ready to generate a replacement.";
+      await loadQuote();
     } catch {
       cloudNotice.textContent = "Unable to check generation configuration.";
     }
@@ -126,13 +159,17 @@ window.setupAudioAdmin = (credential) => {
     running = true;
     updateGeneration();
     try {
+      const ready = new Set(draft.readyIndices || []);
       for (let i = 0; i < draft.segments.length; i++) {
+        if (ready.has(i)) continue;
         cloudNotice.textContent = `Generating clip ${i + 1} of ${draft.segments.length}…`;
         const result = await api("generate", {
           version: draft.version,
           index: i,
         });
         draft.generated = result.generated;
+        ready.add(i);
+        draft.readyIndices = Array.from(ready);
         updateGeneration();
       }
       cloudNotice.textContent =
@@ -145,30 +182,25 @@ window.setupAudioAdmin = (credential) => {
     }
   }
   gen.onclick = async () => {
-    const edited = script.value.trim().split(/\n\s*\n/);
-    if (edited.length !== sourceSegments.length) {
-      cloudNotice.textContent =
-        "Keep the original number of title, heading and paragraph blocks to preserve synchronization.";
-      return;
-    }
     if (
+      !quote ||
       !confirm(
-        "Generate audio using Google Cloud Text-to-Speech? Usage counts toward your Google quota.",
+        `Generate ${quote.total - quote.reused} new clips using Google Cloud Text-to-Speech? Existing published audio is kept until you publish the replacement.`,
       )
     )
       return;
     running = true;
     updateGeneration();
     try {
-      const segments = sourceSegments.map((source, i) => ({
-        source,
-        text: edited[i],
-      }));
-      const data = await api("start", {
-        voice: $("#cloud-voice").value,
-        segments,
-      });
-      draft = { version: data.version, segments, generated: 0 };
+      const data = await api("start", { voice: cloudVoice.value });
+      if (data.unchanged) {
+        running = false;
+        cloudNotice.textContent =
+          "The published narration is already up to date.";
+        await loadQuote();
+        return;
+      }
+      draft = data;
     } catch (e) {
       cloudNotice.textContent = e.message;
       running = false;
@@ -179,15 +211,21 @@ window.setupAudioAdmin = (credential) => {
   };
   resume.onclick = generate;
   publish.onclick = async () => {
-    if (!confirm("Publish this narration on the current environment?")) return;
+    if (
+      !confirm(
+        "Replace the published narration? The previous audio will be removed.",
+      )
+    )
+      return;
     running = true;
     updateGeneration();
     try {
       await api("publish", { version: draft.version });
       draft = null;
       published = true;
+      await loadStatus();
       cloudNotice.textContent =
-        "Narration published. Open the article to listen.";
+        "Replacement published. Previous audio was removed.";
     } catch (e) {
       cloudNotice.textContent = e.message;
     } finally {
@@ -201,69 +239,82 @@ window.setupAudioAdmin = (credential) => {
   function refreshVoices() {
     const current = voice.value;
     voices = (synth?.getVoices() || []).filter(
-      (v) => v.localService && /^ml(?:-|$)/i.test(v.lang),
+      (v) =>
+        v.localService && v.lang.toLowerCase().split("-")[0] === edition?.lang,
     );
     voice.replaceChildren(...voices.map((v) => new Option(v.name, v.voiceURI)));
     if (voices.some((v) => v.voiceURI === current)) voice.value = current;
     voice.disabled = !voices.length;
-    speak.disabled = !voices.length || !script.value.trim() || !!activeSpeech;
+    speak.disabled =
+      !voices.length || !edition?.segments.length || !!activeSpeech;
     $("#voice-notice").textContent = voices.length
-      ? "Uses an installed Malayalam voice."
-      : "No local Malayalam voice available in this browser. You can still prepare the script or audition an audio file.";
+      ? "Uses an installed voice for this article language."
+      : "No matching local voice is available in this browser.";
   }
-  async function loadScript() {
-    $("#narration-status").textContent = "Preparing narration…";
+  async function selectEdition() {
+    hidePreview();
+    stopSpeech();
+    audition.pause();
+    edition = catalog.find((item) => item.path === story.value);
+    if (!edition) return;
+    draft = null;
+    published = false;
+    configured = false;
+    quote = null;
+    loading = true;
+    updateGeneration();
+    const prefix = edition.lang === "ml" ? "ml-IN" : "en-US";
+    cloudVoice.replaceChildren(
+      ...["Achernar", "Charon", "Kore"].map(
+        (name) =>
+          new Option(`Chirp HD · ${name}`, `${prefix}-Chirp3-HD-${name}`),
+      ),
+    );
+    const counts = edition.segments.reduce((out, segment) => {
+      out[segment.type] = (out[segment.type] || 0) + 1;
+      return out;
+    }, {});
+    $("#segment-breakdown").textContent =
+      `${edition.segments.length} clips · ${counts.heading || 0} headings · ${counts.paragraph || 0} paragraphs · Captions excluded`;
+    $("#narration-status").textContent =
+      `Article published ${edition.date} · Narration uses the current article text automatically.`;
+    await loadStatus();
+    loading = false;
+    refreshVoices();
+    updateGeneration();
+  }
+  async function loadCatalog() {
+    if (loading) return;
+    loading = true;
+    $("#narration-status").textContent = "Loading articles…";
     try {
-      const response = await fetch(story.value, { cache: "no-cache" });
+      const response = await fetch("/narration-catalog.json", {
+        cache: "no-cache",
+      });
       if (!response.ok) throw Error();
-      const doc = new DOMParser().parseFromString(
-        await response.text(),
-        "text/html",
+      catalog = await response.json();
+      if (!catalog.length) throw Error();
+      story.replaceChildren(
+        ...catalog.map(
+          (item) =>
+            new Option(
+              `${item.date} · ${item.title} · ${item.lang === "ml" ? "Malayalam" : "English"}`,
+              item.path,
+            ),
+        ),
       );
-      const body = doc.querySelector(".prose");
-      if (!body) throw Error();
-      body
-        .querySelectorAll("figure,dialog,button,svg,script,style")
-        .forEach((el) => {
-          el.remove();
-        });
-      const parts = [
-        doc.querySelector("article h1"),
-        doc.querySelector("article .subtitle"),
-        ...body.querySelectorAll("h2,h3,p,li,blockquote"),
-      ];
-      const blocks = parts
-        .filter(
-          (el) =>
-            el &&
-            (!body.contains(el) ||
-              !el.parentElement.closest("p,li,blockquote")),
-        )
-        .filter((el) => el.textContent.trim());
-      sourceSegments = blocks.map((el) => el.textContent.trim());
-      const headingCount = blocks.filter((el) =>
-        /^H[23]$/.test(el.tagName),
-      ).length;
-      const bodyCount = blocks.filter(
-        (el) => body.contains(el) && !/^H[23]$/.test(el.tagName),
-      ).length;
-      $("#segment-breakdown").textContent =
-        `Title and subtitle · ${headingCount} section headings · ${bodyCount} text blocks · Captions excluded`;
-      script.value = sourceSegments.join("\n\n");
-      if (!script.value) throw Error();
-      script.disabled = false;
-      $("#copy-script").disabled = $("#download-script").disabled = false;
-      $("#narration-status").textContent =
-        `${script.value.length.toLocaleString()} characters extracted. Edits are local to this session.`;
       loaded = true;
-      updateGeneration();
-      void loadStatus();
-      refreshVoices();
+      await selectEdition();
     } catch {
       $("#narration-status").textContent =
-        "Could not load the article text. Switch tabs and try again.";
+        "Could not load articles. Switch tabs and try again.";
+    } finally {
+      loading = false;
+      updateGeneration();
     }
   }
+  story.onchange = () => void selectEdition();
+  cloudVoice.onchange = () => void loadQuote();
   function stopSpeech() {
     if (activeSpeech) {
       activeSpeech.onend = activeSpeech.onerror = null;
@@ -282,7 +333,7 @@ window.setupAudioAdmin = (credential) => {
     });
     if (index === 1) {
       refreshVoices();
-      if (!loaded) void loadScript();
+      if (!loaded) void loadCatalog();
     } else {
       hidePreview();
       stopSpeech();
@@ -303,33 +354,15 @@ window.setupAudioAdmin = (credential) => {
     };
   });
   synth?.addEventListener("voiceschanged", refreshVoices);
-  script.oninput = () => {
-    refreshVoices();
-    estimate();
-  };
-  $("#copy-script").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(script.value);
-      $("#script-notice").textContent = "Copied.";
-    } catch {
-      $("#script-notice").textContent =
-        "Copy unavailable. Select and copy the text manually.";
-    }
-  };
-  $("#download-script").onclick = () => {
-    const url = URL.createObjectURL(
-      new Blob([script.value], { type: "text/plain;charset=utf-8" }),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "christmas-netherlands-ml.txt";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
   speak.onclick = () => {
     const selected = voices.find((v) => v.voiceURI === voice.value);
     if (!selected || !synth) return;
-    const words = script.value.trim().split(/\s+/).slice(0, 32).join(" ");
+    const words = edition.segments
+      .map((s) => s.text)
+      .join(" ")
+      .split(/\s+/)
+      .slice(0, 32)
+      .join(" ");
     hidePreview();
     audition.pause();
     const u = new SpeechSynthesisUtterance(words);

@@ -1,6 +1,6 @@
 import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
-import { articlePath, NarrationStore } from "./narration.mjs";
+import { NarrationStore, narrationObjectName } from "./narration.mjs";
 
 const productionOrigin = "https://geosgraph.org";
 const keys = createRemoteJWKSet(
@@ -67,7 +67,8 @@ export async function statsRoute(request, env) {
     });
   }
   if (url.pathname === "/api/audio") {
-    if (url.searchParams.get("path") !== articlePath) return empty(404);
+    const path = url.searchParams.get("path");
+    if (!/^\/\d{4}\/[a-z0-9-]+\/(ml|en)$/.test(path || "")) return empty(404);
     const action = url.searchParams.get("action");
     if (request.method === "GET") {
       if (!["manifest", "clip"].includes(action)) return empty(404);
@@ -81,22 +82,44 @@ export async function statsRoute(request, env) {
       if (Number(request.headers.get("Content-Length")) > 100000)
         return empty(413);
     }
-    const body = request.method === "POST" ? await request.text() : undefined;
+    let body = request.method === "POST" ? await request.text() : undefined;
     if (body && new TextEncoder().encode(body).length > 100000)
       return empty(413);
+    // Only article editions present in this deployed build can allocate storage.
+    const catalogResponse = await env.ASSETS.fetch(
+      new Request(new URL("/narration-catalog.json", origin)),
+    );
+    if (!catalogResponse.ok) return empty(503);
+    const catalog = await catalogResponse.json();
+    const edition = catalog.find((item) => item.path === path);
+    if (!edition) return empty(404);
+    if (
+      request.method === "POST" &&
+      ["quote", "start", "publish"].includes(action)
+    ) {
+      const input = await new Response(body || "{}").json().catch(() => null);
+      if (!input || typeof input !== "object") return empty(400);
+      // The article, not the admin's browser, supplies the text to synthesize.
+      body = JSON.stringify({
+        voice: input.voice,
+        version: input.version,
+        edition,
+      });
+    }
     const target = new URL("https://internal/narration");
     target.search = url.search;
-    return env.READS.getByName(
-      preview ? "preview-narration-ml" : "narration-ml",
-    ).fetch(target.href, {
-      method: request.method,
-      ...(request.method === "POST"
-        ? {
-            body,
-            headers: { "Content-Type": "application/json" },
-          }
-        : {}),
-    });
+    return env.READS.getByName(narrationObjectName(path, preview)).fetch(
+      target.href,
+      {
+        method: request.method,
+        ...(request.method === "POST"
+          ? {
+              body,
+              headers: { "Content-Type": "application/json" },
+            }
+          : {}),
+      },
+    );
   }
   if (request.method !== "POST") return empty(405);
   if (request.headers.get("Origin") !== origin) return empty(403);

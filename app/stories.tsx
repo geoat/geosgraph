@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ArrowUp } from "lucide-react";
-import type { Root } from "mdast";
+import type { Root, RootContent } from "mdast";
 import { toString as markdownText } from "mdast-util-to-string";
 import Image from "next/image";
 import Markdown from "react-markdown";
@@ -66,7 +66,41 @@ export function read(story: Story, lang: Language) {
     }).minutes,
   );
   const path = `/${story.date.slice(0, 4)}/${story.slug}/${lang}`;
-  return { story, lang, title, subtitle, path, body, minutes, sections };
+  const narration = [
+    { type: "title", text: title },
+    { type: "subtitle", text: subtitle },
+    ...blocks.flatMap(narrationBlocks),
+  ].filter((segment) => segment.text.trim());
+  return {
+    story,
+    lang,
+    title,
+    subtitle,
+    path,
+    body,
+    minutes,
+    sections,
+    narration,
+  };
+}
+// Build narration directly from the markdown that renders the article.
+function narrationBlocks(node: RootContent): { type: string; text: string }[] {
+  const spoken = () =>
+    markdownText(node, { includeImageAlt: false, includeHtml: false }).trim();
+  if (node.type === "heading" && node.depth >= 2 && node.depth <= 3)
+    return [{ type: "heading", text: spoken() }];
+  if (node.type === "paragraph") return [{ type: "paragraph", text: spoken() }];
+  if (node.type === "blockquote")
+    return [{ type: "quotation", text: spoken() }];
+  if (node.type === "list")
+    return node.children.map((item) => ({
+      type: "list-item",
+      text: markdownText(item, {
+        includeImageAlt: false,
+        includeHtml: false,
+      }).trim(),
+    }));
+  return [];
 }
 export function metadataFor({
   title,

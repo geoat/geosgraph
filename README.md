@@ -70,22 +70,33 @@ Use npm run preview:local for local testing. After wrangler login, run
 npm run preview from develop to publish a branch preview. Open the URL
 reported by Cloudflare and check / and /2026/christmas-netherlands/ml.
 
-The admin dashboard has Statistics and Audio tabs. Audio extracts narration
-text from the rendered Malayalam article, omitting galleries and controls.
-The script can be edited locally, copied or downloaded. Voice samples use
-only installed Malayalam voices reported by the browser. Local audio
-audition uses a temporary browser URL. No file is uploaded or published,
-and no external speech service is enabled.
+The admin dashboard has Statistics and Audio tabs. The Audio tab uses the
+actual article reader to preview the narration, including synchronized text
+highlighting. Voice samples use only installed matching voices. Local audio
+audition uses a temporary browser URL; files are not uploaded.
 
 ## Synchronized narration
 
-The Audio tab extracts a title, subtitle, headings and article text, excluding
-galleries, photo captions, credits and controls. Blank lines identify the
-synchronization blocks. Edit pronunciations without changing block boundaries.
-Google Chirp HD creates one MP3 clip per block, leaving the original article
-text in the manifest. The player highlights the original matching block and
-falls back to local device voices when a matching recording is unavailable.
-The current article is Malayalam. The English edition still needs content.
+The static `/narration-catalog.json` is produced from the same registered
+markdown editions as the website. It identifies the article path, language,
+publication date and typed text blocks (title, subtitle, headings, paragraphs,
+quotations and lists). Image-only paragraphs, captions, credits and controls
+are excluded. The admin does not maintain a separate script. The Worker uses
+the deployed catalog rather than accepting arbitrary narration text from
+the browser. English becomes available automatically when its edition exists.
+
+Each article and language has its own SQLite Durable Object, isolated from
+statistics and from other preview environments. The existing first article's
+object key is preserved. One published recording and at most one temporary
+replacement draft are retained. The unique generation ID is an internal cache
+key, not a version history. SHA-256 segment hashes and the selected voice
+determine clip reuse, including when paragraphs move. The admin quotes only
+new characters. On publish, old clips are removed; the previous published
+manifest remains live until a complete matching draft is approved. Metadata
+includes article date, language, text hash, generation and publication dates,
+voice and duration (when MP3 frame duration is available).
+The current storage uses the already configured Durable Object; no additional
+R2 bucket is required for this initial implementation.
 
 Generation is disabled until a Google Cloud service account JSON is installed
 as GOOGLE_TTS_SERVICE_ACCOUNT in the appropriate Cloudflare environment.
