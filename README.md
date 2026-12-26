@@ -33,3 +33,10 @@ report stays inaccessible and collection continues.
 
 Run node --test statistics.test.mjs with TEST_OWNER set to the authorized
 email to include the positive token test.
+
+The Worker uses request.cf.country and request.cf.region for approximate
+location. It stores daily counts by article, country and region without
+saving IP addresses, coordinates or reader IDs. Older counts remain in
+totals and appear under Unknown alongside events with missing location.
+New events go only to regional_totals. Both tables feed the 30-day report.
+Select a country for regional rankings or a metric to switch both charts.

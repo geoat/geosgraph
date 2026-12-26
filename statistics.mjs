@@ -82,9 +82,22 @@ export async function statsRoute(request, env) {
     data.path !== "/2026/christmas-netherlands/ml"
   )
     return empty(400);
+  // Only accept geography from Cloudflare, never from the browser.
+  const cf = request.cf;
+  const country =
+    /^[A-Z]{2}$/.test(cf?.country) && cf.country !== "XX" ? cf.country : "";
+  const region =
+    country && typeof cf.region === "string"
+      ? cf.region.trim().slice(0, 100)
+      : "";
   return counts().fetch("https://internal/count", {
     method: "POST",
-    body: JSON.stringify(data),
+    body: JSON.stringify({
+      path: data.path,
+      event: data.event,
+      country,
+      region,
+    }),
   });
 }
 
@@ -95,15 +108,21 @@ export class ReadCounts {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS totals(day TEXT, path TEXT, views INTEGER, reads INTEGER, finishes INTEGER, PRIMARY KEY(day,path))",
     );
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS regional_totals(
+      day TEXT, path TEXT, country TEXT, region TEXT,
+      views INTEGER, reads INTEGER, finishes INTEGER,
+      PRIMARY KEY(day,path,country,region))`);
   }
   async fetch(request) {
     if (request.method === "POST") {
-      const { path, event } = await request.json();
+      const { path, event, country, region } = await request.json();
       this.sql.exec(
-        `INSERT INTO totals VALUES(date('now'),?,?,?,?)
-        ON CONFLICT(day,path) DO UPDATE SET views=views+excluded.views,
+        `INSERT INTO regional_totals VALUES(date('now'),?,?,?,?,?,?)
+        ON CONFLICT(day,path,country,region) DO UPDATE SET views=views+excluded.views,
         reads=reads+excluded.reads, finishes=finishes+excluded.finishes`,
         path,
+        country,
+        region,
         Number(event === "view"),
         Number(event === "read"),
         Number(event === "finish"),
@@ -113,7 +132,12 @@ export class ReadCounts {
     return Response.json(
       this.sql
         .exec(
-          "SELECT * FROM totals WHERE day >= date('now','-29 days') ORDER BY day DESC,path",
+          `SELECT day,path,'' AS country,'' AS region,views,reads,finishes
+           FROM totals WHERE day >= date('now','-29 days')
+           UNION ALL
+           SELECT day,path,country,region,views,reads,finishes
+           FROM regional_totals WHERE day >= date('now','-29 days')
+           ORDER BY day DESC,path,country,region`,
         )
         .toArray(),
     );

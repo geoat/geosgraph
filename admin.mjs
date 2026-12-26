@@ -5,7 +5,7 @@ export function adminPage(id) {
 <title>Reading statistics | geosgraph</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fbfaf6;color:#24271f;font:16px/1.55 system-ui}
-main{max-width:900px;margin:auto;padding:32px 5%}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dedcd5;padding-bottom:18px}
+main{max-width:1080px;margin:auto;padding:32px 5%}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dedcd5;padding-bottom:18px}
 a{color:inherit;text-decoration:none;font:bold 29px Georgia;letter-spacing:-1px}
 h1{font:normal clamp(30px,5vw,46px) Georgia;margin:44px 0 12px}
 p{color:#606357}button{background:none;border:1px solid #ccc;border-radius:20px;padding:8px 16px;cursor:pointer}
@@ -16,6 +16,30 @@ table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:ta
 th,td{text-align:right;border-bottom:1px solid #dedcd5;padding:12px 3px}
 th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere;width:45%}
 small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#606357}
+
+[hidden]{display:none!important}
+h2{font:24px Georgia;margin:0 0 12px}
+form,.charts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:12px;align-items:end}
+label{color:#55594c;font-size:13px;font-weight:600}
+select{display:block;width:100%;margin-top:5px;border:1px solid #dcd7ca;border-radius:8px;background:white;padding:10px 6px;color:#24271f;font:16px system-ui}
+button{color:inherit;min-height:42px}
+.charts{grid-template-columns:1.4fr 1fr;align-items:stretch;margin-bottom:24px}
+article{min-width:0;background:white;border:1px solid #dedcd5;border-radius:14px;padding:20px}
+.cards button{background:white;border-radius:12px;padding:16px 2px;font-size:15px;border-color:#dedcd5}
+.cards button[aria-pressed=true]{background:#f9eee6;border-color:#a54726}
+#trend{display:flex;align-items:stretch;height:175px;border-bottom:1px solid #dedcd5;background:repeating-linear-gradient(to top,#edece7 0 1px,transparent 1px 25%)}
+#trend button{display:flex;align-items:end;justify-content:center;flex:1;min-width:0;border:0;padding:0;border-radius:0}
+#trend span{background:#b55634;width:80%;max-width:44px;border-radius:4px 4px 0 0}
+#trend button:is(:hover,:focus){background:#f9eee6}
+#trend button:is(:hover,:focus) span{background:#753417}
+.axis,.rank{display:flex;justify-content:space-between;font-size:13px;gap:6px;margin-top:8px}
+.rank span{overflow-wrap:anywhere}
+meter{width:100%;height:13px;display:block;accent-color:#286357}
+meter::-webkit-meter-optimum-value{background:#286357}
+#places{max-height:236px;overflow:auto;padding-right:5px}
+#point{font-size:14px;margin:6px 0 14px;color:#874122}
+summary{cursor:pointer;font-weight:600;padding:10px 0}
+@media(max-width:720px){form{grid-template-columns:repeat(2,minmax(0,1fr))}.charts{grid-template-columns:1fr}article{padding:14px}form button{grid-column:span 2}th,td{font-size:12px}strong{font-size:25px}}
 </style></head>
 <body><main><header><a href="/">geosgraph</a><button type="button" hidden>Sign out</button></header>
 <h1>Reading statistics</h1>
@@ -25,39 +49,29 @@ ${
     ? `<div id="login"><div id="g_id_onload" data-client_id="${id}" data-callback="showReport" data-auto_prompt="false"></div>
 <div class="g_id_signin" data-type="standard"></div></div>
 <section hidden>
-<div class="cards"><div><strong></strong>Views</div><div><strong></strong>Reads</div><div><strong></strong>Finishes</div></div>
+<form>
+<label>Period<select id="period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option></select></label>
+<label>Country<select id="country"></select></label>
+<label>Region<select id="region"></select></label>
+<label>Article<select id="story"></select></label>
+<button type="reset">Reset</button>
+</form>
+<div class="cards" role="group" aria-label="Choose a metric for both charts">
+<button type="button" data-key="views"><strong></strong>Views</button>
+<button type="button" data-key="reads"><strong></strong>Reads</button>
+<button type="button" data-key="finishes"><strong></strong>Finishes</button>
+</div>
+<p id="empty" hidden>No activity for these filters.</p>
+<div class="charts">
+<article><h2 id="metric"></h2><p id="point" aria-live="polite"></p><div id="trend"></div><div class="axis"><span></span><span></span></div></article>
+<article><h2 id="group"></h2><div id="places"></div></article>
+</div>
+<details><summary>Daily breakdown</summary>
 <table><thead><tr><th>Day / article</th><th>Views</th><th>Reads</th><th>Finishes</th></tr></thead><tbody></tbody></table>
-<footer>A read means the page was visible for 30 seconds. A finish also requires reaching 90% of the article. Reloads count separately.</footer>
+</details>
+<footer>Dates use UTC. Locations are approximate. Unknown includes visits before location tracking began and visits without location data. A read means 30 visible seconds. A finish also requires reaching 90% of the article. Reloads count separately.</footer>
 </section>
-<script>
-const statusLine=document.querySelector("p"), signout=document.querySelector("button");
-function clearReport(){location.replace("/admin")}
-signout.onclick=clearReport;
-window.addEventListener("pageshow",e=>{if(e.persisted)clearReport()});
-async function showReport({credential}){
- statusLine.textContent="Loading…";
- try {
- const response=await fetch("/api/stats",{method:"POST",headers:{Authorization:"Bearer "+credential},cache:"no-store"});
- if(!response.ok){statusLine.textContent=response.status===401?"Access denied. Sign in with the administrator account.":"Statistics unavailable. Please try again.";return}
- const rows=await response.json();
- document.querySelector("#login").hidden=true;
- statusLine.textContent="Last 30 days · UTC"+(rows.length?"":" · No activity yet");
- const metrics=["views","reads","finishes"];
- document.querySelectorAll(".cards strong").forEach((el,i)=>{el.textContent=rows.reduce((n,r)=>n+r[metrics[i]],0).toLocaleString()});
- const body=document.querySelector("tbody");
- body.replaceChildren();
- for(const r of rows){
- const row=body.insertRow(),cell=row.insertCell();
- cell.textContent=r.day;
- const caption=document.createElement("small");
- caption.textContent=r.path;cell.append(caption);
- for(const key of metrics)row.insertCell().textContent=r[key].toLocaleString();
- }
- document.querySelector("section").hidden=signout.hidden=false;
- setTimeout(clearReport,900000);
- }catch{statusLine.textContent="Statistics unavailable. Please try again."}
-}
-</script><script src="https://accounts.google.com/gsi/client" async></script>`
+<script src="/reading-report.js"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
 </main></body></html>`;

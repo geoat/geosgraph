@@ -55,21 +55,20 @@ test("private statistics and write-only counters", async () => {
   };
   const origin = "https://geosgraph.org";
   const path = "/2026/christmas-netherlands/ml";
-  const post = (url, event, from = origin) => {
-    const body = JSON.stringify({ event, path });
-    return worker.fetch(
-      new Request(origin + url, {
-        method: "POST",
-        body,
-        headers: {
-          Origin: from,
-          "Content-Length": String(body.length),
-          "Content-Type": "application/json",
-          Authorization: "Bearer invalid",
-        },
-      }),
-      env,
-    );
+  const post = (url, event, from = origin, cf) => {
+    const body = JSON.stringify({ event, path, country: "US", region: "Fake" });
+    const req = new Request(origin + url, {
+      method: "POST",
+      body,
+      headers: {
+        Origin: from,
+        "Content-Length": String(body.length),
+        "Content-Type": "application/json",
+        Authorization: "Bearer invalid",
+      },
+    });
+    req.cf = cf;
+    return worker.fetch(req, env);
   };
   assert.equal((await post("/api/stats", "view")).status, 401);
   assert.equal(
@@ -86,5 +85,32 @@ test("private statistics and write-only counters", async () => {
     [row.path, row.views, row.reads, row.finishes],
     [path, 2, 1, 1],
   );
+  assert.equal(row.country, "");
+  assert.equal(row.region, "");
+  db.prepare("INSERT INTO totals VALUES(date('now'),?,5,4,3)").run(path);
+  db.prepare(
+    "INSERT INTO totals VALUES(date('now','-30 days'),?,50,40,30)",
+  ).run(path);
+  for (const [country, region] of [
+    ["IN", "Kerala"],
+    ["NL", "Utrecht"],
+    ["IN", "Kerala"],
+    ["IN", null],
+  ]) {
+    await post("/api/read", "view", origin, { country, region });
+  }
+  const report = await (
+    await store.fetch(new Request("https://internal/report"))
+  ).json();
+  assert.equal(
+    report.reduce((sum, r) => sum + r.views, 0),
+    11,
+  );
+  assert.equal(
+    report.find((r) => r.country === "IN" && r.region === "Kerala").views,
+    2,
+  );
+  assert.equal(report.find((r) => r.country === "IN" && !r.region).views, 1);
+  assert.equal(report.find((r) => r.country === "NL").views, 1);
   db.close();
 });
