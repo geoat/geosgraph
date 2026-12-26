@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { generateKeyPair, SignJWT } from "jose";
+import { authorized, ReadCounts } from "./statistics.mjs";
+import worker from "./worker.mjs";
+
+test("only verified Google owner tokens for this client pass", async () => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const claims = {
+    email: process.env.TEST_OWNER || "other@example.com",
+    email_verified: true,
+    sub: "123",
+    iss: "https://accounts.google.com",
+    aud: "client",
+    exp: Math.floor(Date.now() / 1000) + 600,
+  };
+  const check = async (overrides) =>
+    authorized(
+      await new SignJWT({ ...claims, ...overrides })
+        .setProtectedHeader({ alg: "RS256" })
+        .setIssuedAt()
+        .sign(privateKey),
+      "client",
+      publicKey,
+    );
+  if (process.env.TEST_OWNER) assert.equal(await check({}), true);
+  for (const invalid of [
+    { email: "other@example.com" },
+    { email_verified: false },
+    { iss: "other" },
+    { aud: "other" },
+    { exp: 1 },
+  ])
+    assert.equal(await check(invalid), false);
+});
+test("private statistics and write-only counters", async () => {
+  const db = new DatabaseSync(":memory:");
+  const store = new ReadCounts({
+    storage: {
+      sql: {
+        exec(sql, ...params) {
+          const rows = db.prepare(sql).all(...params);
+          return { toArray: () => rows };
+        },
+      },
+    },
+  });
+  const env = {
+    READS: {
+      getByName: () => ({
+        fetch: (url, opts) => store.fetch(new Request(url, opts)),
+      }),
+    },
+  };
+  const origin = "https://geosgraph.org";
+  const path = "/2026/christmas-netherlands/ml";
+  const post = (url, event, from = origin) => {
+    const body = JSON.stringify({ event, path });
+    return worker.fetch(
+      new Request(origin + url, {
+        method: "POST",
+        body,
+        headers: {
+          Origin: from,
+          "Content-Length": String(body.length),
+          "Content-Type": "application/json",
+          Authorization: "Bearer invalid",
+        },
+      }),
+      env,
+    );
+  };
+  assert.equal((await post("/api/stats", "view")).status, 401);
+  assert.equal(
+    (await post("/api/read", "view", "https://example.com")).status,
+    403,
+  );
+  assert.equal((await post("/api/read", "invalid")).status, 400);
+  for (const event of ["view", "view", "read", "finish"])
+    assert.equal((await post("/api/read", event)).status, 204);
+  const [row] = await (
+    await store.fetch(new Request("https://internal/report"))
+  ).json();
+  assert.deepEqual(
+    [row.path, row.views, row.reads, row.finishes],
+    [path, 2, 1, 1],
+  );
+  db.close();
+});

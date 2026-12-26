@@ -2,6 +2,7 @@
 import { Copy, List, Minus, Moon, Plus, Share2, Sun, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Language } from "./stories";
+import { useReads } from "./use-reads";
 
 const names = { ml: "മലയാളം", en: "English" };
 export function Reader({
@@ -23,6 +24,7 @@ export function Reader({
   byline: ReactNode;
   children: ReactNode;
 }) {
+  useReads(path);
   const [dark, setDark] = useState(false);
   const [size, setSize] = useState(0);
   const [panel, setPanel] = useState("");

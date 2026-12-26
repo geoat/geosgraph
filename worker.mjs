@@ -1,3 +1,6 @@
+import { statsRoute } from "./statistics.mjs";
+
+export { ReadCounts } from "./statistics.mjs";
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
@@ -20,6 +23,8 @@ export default {
       url.port = "";
       return Response.redirect(url.href, 308);
     }
+    if (["/admin", "/admin/", "/api/stats", "/api/read"].includes(url.pathname))
+      return statsRoute(request, env);
     return env.ASSETS.fetch(request);
   },
 };

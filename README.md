@@ -13,3 +13,23 @@ No advertising or tracking scripts are loaded. The article renderer separates se
 ## Reading theme
 
 [Tailwind Typography](https://github.com/tailwindlabs/tailwindcss-typography) provides the Stone prose theme and its dark variant. Local styles adjust the Malayalam line height, fonts and galleries. Articles use react-markdown with remark-gfm, including tables, footnotes and task lists. Reading time uses reading-time with estimates of 135 Malayalam or 210 English words per minute.
+
+## Reading statistics
+
+The production Worker records daily UTC totals in a SQLite Durable Object.
+A visible visit counts once per page load, a read after 30 visible seconds
+and a finish after both a read and reaching 90% of the article body.
+Counts are estimates. Reloads and automated requests can affect them.
+When publishing another edition, add its canonical path to the validation
+in statistics.mjs. The report shows the most recent 30 days.
+
+For /admin, create a Google Identity Services Web application with
+https://geosgraph.org as an authorized JavaScript origin. Set GOOGLE_CLIENT_ID
+as a Cloudflare Worker secret (to persist across Wrangler deploys).
+Only the public client ID is needed. The Worker verifies the Google signature,
+issuer, audience, lifetime and verified email against the owner digest.
+No Google credentials are stored in the database. Without configuration the
+report stays inaccessible and collection continues.
+
+Run node --test statistics.test.mjs with TEST_OWNER set to the authorized
+email to include the positive token test.
