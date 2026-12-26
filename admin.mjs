@@ -1,4 +1,4 @@
-export function adminPage(id) {
+export function adminPage(id, preview = false) {
   const ready = /^[\w-]+\.apps\.googleusercontent\.com$/.test(id);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -43,6 +43,7 @@ summary{cursor:pointer;font-weight:600;padding:10px 0}
 </style></head>
 <body><main><header><a href="/">geosgraph</a><button type="button" hidden>Sign out</button></header>
 <h1>Reading statistics</h1>
+${preview ? "<p><b>Preview</b> · Only visits to this preview are counted here.</p>" : ""}
 <p role="status">${ready ? "Sign in with the administrator Google account." : "Google sign-in is awaiting configuration."}</p>
 ${
   ready
