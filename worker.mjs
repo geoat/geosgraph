@@ -9,7 +9,8 @@ export default {
       "/articles/christmas-in-the-netherlands/ml"
     ) {
       const target = new URL(
-        "https://geosgraph.org/2026/christmas-netherlands/ml",
+        "/2026/christmas-netherlands/ml",
+        env.IS_PREVIEW === "1" ? url.origin : "https://geosgraph.org",
       );
       target.search = url.search;
       return Response.redirect(target.href, 308);

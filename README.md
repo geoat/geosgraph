@@ -58,8 +58,12 @@ Use npm run build as the build command (Workers Builds sets WORKERS_CI=1),
 npx wrangler preview --config wrangler.jsonc for previews, and
 npx wrangler deploy for production only.
 
-The blog uses worker.mjs and Next.js assets in out/. The production-only
-origin check disables admin login and statistics on preview hosts.
+The blog uses worker.mjs and Next.js assets in out/. Each Cloudflare Preview has
+a separate READS namespace. Only the preview configuration enables
+analytics on HTTPS branch hosts. Register the exact trusted branch origin
+(scheme and hostname only) under Authorized JavaScript origins in Google
+Auth Platform before signing in to /admin. Only sign in to reviewed code.
+Remove the origin before retiring or repurposing the branch.
 Preview URLs can be public. Share only content suitable for review.
 
 Run npm ci, npm run lint, node --test statistics.test.mjs and npm run

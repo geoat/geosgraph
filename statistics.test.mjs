@@ -151,3 +151,62 @@ test("private statistics and write-only counters", async () => {
   assert.equal(totals()["sum(views)"], before["sum(views)"] + 4);
   db.close();
 });
+
+test("preview requests stay on the preview and cannot use production storage", async () => {
+  const preview = "https://develop-geosgraph.example.workers.dev";
+  const prod = "https://geosgraph.org";
+  const calls = [];
+  const bindings = {
+    GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com",
+    READS: {
+      getByName(name) {
+        return {
+          fetch() {
+            calls.push(name);
+            return new Response(null, { status: 204 });
+          },
+        };
+      },
+    },
+  };
+  const env = { ...bindings, IS_PREVIEW: "1" };
+  const get = (host, path, config = env) =>
+    worker.fetch(new Request(host + path), config);
+  const post = (host, path, from, config = env) => {
+    const body = JSON.stringify({
+      event: "view",
+      path: "/2026/christmas-netherlands/ml",
+    });
+    return worker.fetch(
+      new Request(host + path, {
+        method: "POST",
+        headers: {
+          Origin: from,
+          "Content-Type": "application/json",
+          "Content-Length": String(body.length),
+        },
+        body,
+      }),
+      config,
+    );
+  };
+  assert.match(
+    await (await get(preview, "/admin")).text(),
+    /Only visits to this preview/,
+  );
+  assert.equal((await get(preview, "/admin", bindings)).status, 404);
+  assert.equal((await get(prod, "/admin")).status, 404);
+  assert.equal((await get(`${preview}.example.org`, "/admin")).status, 404);
+  assert.equal(
+    (
+      await get(preview, "/articles/christmas-in-the-netherlands/ml")
+    ).headers.get("location"),
+    `${preview}/2026/christmas-netherlands/ml`,
+  );
+  assert.equal((await post(preview, "/api/stats", preview)).status, 401);
+  assert.equal((await post(preview, "/api/read", prod)).status, 403);
+  assert.equal((await post(prod, "/api/read", preview, bindings)).status, 403);
+  assert.equal((await post(preview, "/api/read", preview)).status, 204);
+  assert.equal((await post(prod, "/api/read", prod, bindings)).status, 204);
+  assert.deepEqual(calls, ["preview-articles", "articles"]);
+});

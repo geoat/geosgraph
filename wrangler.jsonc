@@ -4,17 +4,46 @@
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
   "main": "worker.mjs",
-  "previews": {},
+  "previews": {
+    "vars": {
+      "IS_PREVIEW": "1",
+      "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
+    },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "READS",
+          "class_name": "ReadCounts"
+        }
+      ]
+    }
+  },
   "vars": {
     "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
   },
   "durable_objects": {
-    "bindings": [{ "name": "READS", "class_name": "ReadCounts" }]
+    "bindings": [
+      {
+        "name": "READS",
+        "class_name": "ReadCounts"
+      }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReadCounts"] }],
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ReadCounts"]
+    }
+  ],
   "routes": [
-    { "pattern": "geosgraph.org", "custom_domain": true },
-    { "pattern": "www.geosgraph.org", "custom_domain": true }
+    {
+      "pattern": "geosgraph.org",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.geosgraph.org",
+      "custom_domain": true
+    }
   ],
   "assets": {
     "binding": "ASSETS",

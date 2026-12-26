@@ -1,7 +1,7 @@
 import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
 
-const origin = "https://geosgraph.org";
+const productionOrigin = "https://geosgraph.org";
 const keys = createRemoteJWKSet(
   new URL("https://www.googleapis.com/oauth2/v3/certs"),
 );
@@ -45,10 +45,19 @@ export async function authorized(token, clientId, keySet = keys) {
 
 export async function statsRoute(request, env) {
   const url = new URL(request.url);
-  if (url.origin !== origin) return empty(404);
+  const preview = env.IS_PREVIEW === "1";
+  if (preview) {
+    if (
+      url.protocol !== "https:" ||
+      url.port ||
+      !/^[a-z0-9-]+-geosgraph\.[a-z0-9-]+\.workers\.dev$/.test(url.hostname)
+    )
+      return empty(404);
+  } else if (url.origin !== productionOrigin) return empty(404);
+  const origin = url.origin;
   const id = env.GOOGLE_CLIENT_ID;
   if (url.pathname.startsWith("/admin")) {
-    return new Response(adminPage(id), {
+    return new Response(adminPage(id, preview), {
       headers: {
         ...headers,
         "Content-Type": "text/html; charset=utf-8",
@@ -71,7 +80,8 @@ export async function statsRoute(request, env) {
     /^[A-Za-z0-9_.-]+$/.test(tokenCookie)
   )
     preferenceHeaders.set("X-Preference", tokenCookie);
-  const counts = () => env.READS.getByName("articles");
+  const counts = () =>
+    env.READS.getByName(preview ? "preview-articles" : "articles");
   if (url.pathname === "/api/stats") {
     const token = request.headers
       .get("Authorization")
