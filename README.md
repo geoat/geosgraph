@@ -177,3 +177,5 @@ On the stable develop admin, select the English article edition and Kokoro Heart
 
 
 Private synchronized draft preview is available once a clip has been saved. The player snapshots available clip indices when opened, skips missing clips, and highlights the corresponding article paragraphs. Reopen the audio player to include newly saved clips. Publishing and exporting still require complete drafts.
+
+A saved private draft clip can be regenerated independently from the narration panel. The previous clip remains available until validated replacement audio is stored; published audio and the other draft clips remain unchanged. Kokoro uses no Google characters, and Chirp regeneration follows the usual usage ledger.

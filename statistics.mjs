@@ -158,6 +158,9 @@ export async function statsRoute(request, env) {
         version: input.version,
         index: input.index,
         expectedHash: input.expectedHash,
+        ...(["generate", "local-clip"].includes(action)
+          ? { replace: input.replace === true }
+          : {}),
         ...(action === "save-pronunciations" ? { rules: input.rules } : {}),
         ...(action === "import-start"
           ? {

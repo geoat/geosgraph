@@ -939,7 +939,14 @@ export class NarrationStore {
         data.mp3.length > 1000000
       )
         return json({ error: "Invalid local clip." }, 400);
-      if (this.hasClip(draft.version, index))
+      const replacing = data.replace === true;
+      const exists = this.hasClip(draft.version, index);
+      if (replacing && (!exists || draft.version === published?.version))
+        return json(
+          { error: "Select a saved private draft clip to regenerate." },
+          409,
+        );
+      if (exists && !replacing)
         return json({ generated: this.count(draft.version) });
       let duration;
       try {
@@ -948,7 +955,7 @@ export class NarrationStore {
       if (!duration) return json({ error: "Invalid MP3 clip." }, 400);
       this.atomic(() => {
         this.sql.exec(
-          "INSERT INTO narration_clips VALUES(?,?,?)",
+          "INSERT OR REPLACE INTO narration_clips VALUES(?,?,?)",
           draft.version,
           index,
           data.mp3,
@@ -982,7 +989,14 @@ export class NarrationStore {
         return json({ error: "Invalid segment" }, 400);
       if (!matchesEdition(draft, data.edition))
         return json({ error: "Article changed. Start a fresh draft." }, 409);
-      if (this.hasClip(draft.version, index))
+      const replacing = data.replace === true;
+      const exists = this.hasClip(draft.version, index);
+      if (replacing && (!exists || draft.version === published?.version))
+        return json(
+          { error: "Select a saved private draft clip to regenerate." },
+          409,
+        );
+      if (exists && !replacing)
         return json({ generated: this.count(draft.version) });
       this.pending = true;
       try {
@@ -996,18 +1010,21 @@ export class NarrationStore {
           throw failure(
             "Google returned an audio clip that could not be decoded as MP3. Check pending and consumed usage before retrying.",
           );
-        this.sql.exec(
-          "INSERT INTO narration_clips VALUES(?,?,?)",
-          draft.version,
-          index,
-          mp3,
-        );
-        draft.durations ??= Array(draft.segments.length).fill(null);
-        draft.durations[index] = duration;
-        const generated = this.count(draft.version);
-        if (generated === draft.segments.length)
-          draft.generatedAt = new Date().toISOString();
-        this.save("draft", draft);
+        const generated = this.atomic(() => {
+          this.sql.exec(
+            "INSERT OR REPLACE INTO narration_clips VALUES(?,?,?)",
+            draft.version,
+            index,
+            mp3,
+          );
+          draft.durations ??= Array(draft.segments.length).fill(null);
+          draft.durations[index] = duration;
+          const ready = this.count(draft.version);
+          if (ready === draft.segments.length)
+            draft.generatedAt = new Date().toISOString();
+          this.save("draft", draft);
+          return ready;
+        });
         return json({ generated });
       } catch (error) {
         return json(

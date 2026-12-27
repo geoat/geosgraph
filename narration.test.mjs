@@ -656,3 +656,82 @@ test("Kokoro clips use the draft workflow without Google credentials or usage", 
   );
   db.close();
 });
+
+test("single-clip regeneration replaces only validated private audio", async () => {
+  for (const local of [false, true]) {
+    const db = new DatabaseSync(":memory:");
+    const sql = {
+      exec(q, ...args) {
+        const rows = db.prepare(q).all(...args);
+        return { toArray: () => rows };
+      },
+    };
+    const original = Buffer.alloc(417);
+    original.set([255, 251, 144, 0]);
+    const replacement = Buffer.concat([original, original]);
+    let generated = original.toString("base64");
+    let calls = 0;
+    const store = new NarrationStore(
+      sql,
+      { GOOGLE_TTS_SERVICE_ACCOUNT: "test" },
+      async () => {
+        calls++;
+        return generated;
+      },
+    );
+    const edition = {
+      path: "/2026/christmas-netherlands/en",
+      lang: "en",
+      date: "2026-12-24",
+      segments: [
+        { type: "heading", text: "Heading" },
+        { type: "paragraph", text: "Original" },
+      ],
+    };
+    const voice = local ? "en-Kokoro-v1-q8-af_heart" : "en-US-Chirp3-HD-Charon";
+    const route = (action, data) =>
+      store.fetch(
+        new Request(`https://internal/narration?action=${action}`, {
+          method: "POST",
+          body: JSON.stringify(data),
+        }),
+      );
+    const draft = await (
+      await route(local ? "local-start" : "start", { edition, voice })
+    ).json();
+    const save = (index, replace = false, mp3 = generated) =>
+      route(local ? "local-clip" : "generate", {
+        edition,
+        version: draft.version,
+        index,
+        replace,
+        segmentHash: draft.segments[index].hash,
+        mp3,
+      });
+    assert.equal((await save(0, true)).status, 409);
+    assert.equal((await save(0)).status, 200);
+    assert.equal((await save(1)).status, 200);
+    const before = store.state("draft").durations;
+    generated = btoa("invalid");
+    assert.equal((await save(0, true)).status, local ? 400 : 502);
+    assert.equal(store.clip(draft.version, 0), original.toString("base64"));
+    assert.deepEqual(store.state("draft").durations, before);
+    generated = replacement.toString("base64");
+    assert.equal((await save(0, true)).status, 200);
+    assert.equal(store.count(draft.version), 2);
+    assert.equal(store.clip(draft.version, 0), generated);
+    assert.equal(store.clip(draft.version, 1), original.toString("base64"));
+    assert.deepEqual(store.state("draft").durations, [
+      mp3Duration(generated),
+      before[1],
+    ]);
+    assert.equal(
+      (await route("publish", { edition, version: draft.version })).status,
+      200,
+    );
+    assert.equal((await save(0, true)).status, 409);
+    assert.equal(store.clip(draft.version, 0), generated);
+    assert.equal(calls, local ? 0 : 4);
+    db.close();
+  }
+});

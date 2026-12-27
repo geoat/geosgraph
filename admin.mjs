@@ -29,6 +29,8 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #audio-panel label{display:block}
 #audio-panel button:disabled{opacity:.55;cursor:default}
 #audio-panel :is(#generate,#resume-gen,#publish-audio,#open-preview):enabled{background:#954121;color:white;border-color:#954121}
+#clip-regeneration{border-top:1px solid #dedcd5;margin-top:16px;padding-top:8px}
+#regenerate-clip-text{max-height:160px;overflow:auto;white-space:pre-wrap}
 #remove-published{color:#a12727;border-color:currentColor}
 #audio-panel small{margin-top:8px;overflow-wrap:anywhere}
 #audio-panel select{min-width:0;max-width:100%}
@@ -166,6 +168,14 @@ ${
 <div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="pause-local" hidden>Pause</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
 <progress id="generation-progress" value="0" max="1" style="width:100%" hidden></progress>
 <small id="cloud-notice" aria-live="polite">Checking generation configuration…</small>
+<details id="clip-regeneration" hidden>
+<summary>Regenerate a single clip</summary>
+<label>Saved draft clip<select id="regenerate-clip-select"></select></label>
+<small id="regenerate-clip-text" lang="en"></small>
+<small id="regenerate-clip-cost"></small>
+<div class="audio-actions"><button type="button" id="regenerate-clip" disabled>Regenerate selected clip</button></div>
+<small id="regenerate-clip-notice" aria-live="polite"></small>
+</details>
 </article>
 <article>
 <h2>Voice preview</h2>
@@ -213,7 +223,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=18"></script>
+<script src="/audio-admin.js?v=19"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

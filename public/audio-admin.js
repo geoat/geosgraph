@@ -99,6 +99,7 @@ window.setupAudioAdmin = (credential) => {
   let draft = null;
   let configured = false;
   let running = false;
+  let regenerating = false;
   const gen = $("#generate"),
     resume = $("#resume-gen"),
     publish = $("#publish-audio"),
@@ -497,10 +498,10 @@ window.setupAudioAdmin = (credential) => {
     }
   }
   $("#refresh-usage").onclick = refreshUsage;
-  function usageWarning() {
+  function usageWarning(characters = quote?.newCharacters) {
     if (isLocal()) return "";
     if (!usage) return "The remaining free allowance is unknown. ";
-    if (quote?.newCharacters > usage.remaining)
+    if (characters > usage.remaining)
       return "This exceeds the estimated free allowance and may incur charges. ";
     return "";
   }
@@ -521,6 +522,62 @@ window.setupAudioAdmin = (credential) => {
       testing = false;
       updateGeneration();
     }
+  };
+  const regenPanel = $("#clip-regeneration");
+  const regenSelect = $("#regenerate-clip-select");
+  const regenButton = $("#regenerate-clip");
+  const regenNotice = $("#regenerate-clip-notice");
+  function selectedClip() {
+    const index = Number(regenSelect.value);
+    return regenSelect.value !== "" && draft?.readyIndices?.includes(index)
+      ? { index, segment: draft.segments[index] }
+      : null;
+  }
+  function updateClipRegeneration(available) {
+    regenPanel.hidden = !available;
+    const previouslySelected = regenSelect.value;
+    const ready = available
+      ? [...draft.readyIndices].sort((a, b) => a - b)
+      : [];
+    if (
+      ready.join(",") !==
+      Array.from(regenSelect.options, (o) => o.value).join(",")
+    ) {
+      regenSelect.replaceChildren(
+        ...ready.map((index) => {
+          const segment = draft.segments[index];
+          return new Option(
+            `Clip ${index + 1} · ${segment.type} · ${segment.source.slice(0, 60)}${segment.source.length > 60 ? "…" : ""}`,
+            String(index),
+          );
+        }),
+      );
+      if (ready.includes(Number(previouslySelected)))
+        regenSelect.value = previouslySelected;
+    }
+    const selected = selectedClip();
+    const text = selected?.segment.text ?? selected?.segment.source ?? "";
+    const characters = isLocal() ? 0 : Array.from(text).length;
+    $("#regenerate-clip-text").textContent = text;
+    $("#regenerate-clip-text").lang = edition?.lang ?? "en";
+    $("#regenerate-clip-cost").textContent = !selected
+      ? ""
+      : isLocal()
+        ? "No Google characters · $0.00 synthesis cost"
+        : `${count(characters)} Google characters · $${(characters * 0.00003).toFixed(2)} estimated cost before free allowance`;
+    regenSelect.disabled = running || loading || testing || dirty;
+    regenButton.disabled =
+      !available ||
+      !selected ||
+      running ||
+      loading ||
+      testing ||
+      dirty ||
+      (!isLocal() && (!configured || (usage && characters > usage.available)));
+  }
+  regenSelect.onchange = () => {
+    regenNotice.textContent = "";
+    updateGeneration();
   };
   function updateGeneration() {
     const overLimit =
@@ -573,12 +630,20 @@ window.setupAudioAdmin = (credential) => {
       !!quote &&
       quote.contentHash === draft.contentHash;
     const complete = matches && draft.generated === draft.segments.length;
+    updateClipRegeneration(
+      !locked &&
+        draft?.generated > 0 &&
+        draft.voice === cloudVoice.value &&
+        !draft.importedFrom &&
+        (matches || (running && !quote)),
+    );
     gen.textContent = draft ? "Replace draft" : "Generate draft";
     publish.textContent = published
       ? "Replace published audio"
       : "Publish audio";
     gen.hidden = matches || locked;
     const previewReady =
+      !regenerating &&
       draft?.generated > 0 &&
       draft.voice === cloudVoice.value &&
       (matches || (running && !quote));
@@ -691,6 +756,67 @@ window.setupAudioAdmin = (credential) => {
       cloudNotice.textContent = "Unable to check generation configuration.";
     }
   }
+  async function generateClip(index, replace = false) {
+    const data = { version: draft.version, index, replace };
+    if (!isLocal()) return api("generate", data);
+    const segment = draft.segments[index];
+    const mp3 = await localClip(segment.text ?? segment.source);
+    $("#model-status").textContent = "Saving generated clip…";
+    try {
+      const result = await api("local-clip", {
+        ...data,
+        segmentHash: segment.hash,
+        mp3,
+      });
+      $("#model-status").textContent = "Local model ready";
+      return result;
+    } catch (error) {
+      throw Error(`Could not save clip ${index + 1}: ${error.message}`);
+    }
+  }
+  regenButton.onclick = async () => {
+    const selected = selectedClip();
+    if (!selected || regenButton.disabled) return;
+    const characters = Array.from(
+      selected.segment.text ?? selected.segment.source,
+    ).length;
+    if (
+      !confirm(
+        `${usageWarning(characters)}Regenerate clip ${selected.index + 1}? The other clips and published narration stay unchanged.`,
+      )
+    )
+      return;
+    hidePreview();
+    pauseRequested = false;
+    running = true;
+    regenerating = true;
+    regenNotice.textContent = "";
+    cloudNotice.textContent = `Regenerating clip ${selected.index + 1}…`;
+    updateGeneration();
+    try {
+      const result = await generateClip(selected.index, true);
+      draft.generated = result.generated;
+      await Promise.all([loadQuote(), refreshUsage()]);
+      regenerateFinished(
+        `Clip ${selected.index + 1} regenerated. Open the draft preview to listen.`,
+      );
+    } catch (error) {
+      await Promise.all([loadQuote(), refreshUsage()]);
+      regenerateFinished(
+        error.message === "Generation paused."
+          ? "Regeneration paused. The previous clip was kept."
+          : `${error.message} Refresh the draft before retrying if the save was interrupted.`,
+      );
+    } finally {
+      regenerating = false;
+      running = false;
+      updateGeneration();
+      if (!previewSource.options[1].disabled) previewSource.value = "draft";
+    }
+  };
+  function regenerateFinished(message) {
+    regenNotice.textContent = message;
+  }
   async function generate() {
     pauseRequested = false;
     running = true;
@@ -701,25 +827,7 @@ window.setupAudioAdmin = (credential) => {
         if (ready.has(i)) continue;
         cloudNotice.textContent = `Generating clip ${i + 1} of ${draft.segments.length}…`;
         if (pauseRequested) break;
-        const segment = draft.segments[i];
-        let result;
-        if (isLocal()) {
-          const mp3 = await localClip(segment.text ?? segment.source);
-          $("#model-status").textContent = "Saving generated clip…";
-          try {
-            result = await api("local-clip", {
-              version: draft.version,
-              index: i,
-              segmentHash: segment.hash,
-              mp3,
-            });
-          } catch (error) {
-            throw Error(`Could not save clip ${i + 1}: ${error.message}`);
-          }
-          $("#model-status").textContent = "Local model ready";
-        } else {
-          result = await api("generate", { version: draft.version, index: i });
-        }
+        const result = await generateClip(i);
         draft.generated = result.generated;
         if (!isLocal()) void refreshUsage();
         ready.add(i);
@@ -766,6 +874,8 @@ window.setupAudioAdmin = (credential) => {
         return;
       }
       draft = data;
+      regenSelect.replaceChildren();
+      regenNotice.textContent = "";
     } catch (e) {
       cloudNotice.textContent = e.message;
       running = false;
@@ -860,6 +970,8 @@ window.setupAudioAdmin = (credential) => {
     displayRules([]);
     ++quoteRequest;
     draft = null;
+    regenNotice.textContent = "";
+    regenSelect.replaceChildren();
     showPublished(null);
     published = false;
     publishedVersion = null;
