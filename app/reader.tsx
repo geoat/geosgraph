@@ -109,39 +109,44 @@ export function Reader({
       </header>
       <main>
         <article>
-          <div className="heading">
-            {intro}
-            <div className="row">
-              <div className="author">{byline}</div>
-              <div className="tools" lang="en">
-                <button
-                  type="button"
-                  title="Contents"
-                  aria-label="Contents"
-                  onClick={() => open("Contents")}
-                >
-                  <List />
-                </button>
-                <button
-                  type="button"
-                  title="Text size"
-                  aria-label="Text size"
-                  onClick={() => open("Text size")}
-                >
-                  Aa
-                </button>
-                <button
-                  type="button"
-                  aria-label="Share article"
-                  title="Share article"
-                  onClick={share}
-                >
-                  <Share2 />
-                </button>
+          <Listen path={path} lang={lang}>
+            {(listenButton) => (
+              <div className="heading">
+                {intro}
+                <div className="row">
+                  <div className="author">{byline}</div>
+                  <div className="tools" lang="en">
+                    <button
+                      type="button"
+                      title="Contents"
+                      aria-label="Contents"
+                      onClick={() => open("Contents")}
+                    >
+                      <List />
+                    </button>
+                    {listenButton}
+                    <button
+                      type="button"
+                      className="text-size"
+                      title="Text size"
+                      aria-label="Text size"
+                      onClick={() => open("Text size")}
+                    >
+                      Aa
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Share article"
+                      title="Share article"
+                      onClick={share}
+                    >
+                      <Share2 />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-          <Listen path={path} lang={lang} />
+            )}
+          </Listen>
           {children}
         </article>
       </main>

@@ -184,9 +184,13 @@ footer {
   justify-content: space-between;
 }
 .heading .row {
+  flex-wrap: wrap;
+  gap: 8px 6px;
   margin-top: 27px;
 }
 .author {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 13px;
   font-size: 16px;
 }
@@ -207,7 +211,7 @@ footer {
 dialog button {
   border: 1px solid var(--line);
 }
-.tools button:nth-child(2) {
+.tools .text-size {
   font:
     21px Georgia,
     serif;
@@ -418,15 +422,27 @@ input {
     font-size: 22px;
   }
 }
-@media (max-width: 370px) {
-  .brand:before {
-    display: none;
-  }
+@media (max-width: 425px) {
   .portrait {
     display: none;
   }
   .tools button {
     min-width: 34px;
+  }
+}
+@media (max-width: 370px) {
+  .brand:before {
+    display: none;
+  }
+}
+@media (max-width: 357px) {
+  .tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .tools button {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 .group3 {
@@ -611,7 +627,12 @@ body:has(.viewer[open]) {
   row-gap: 14px;
 }
 
-.listen-launch,
+.listen-launch {
+  color: var(--accent);
+}
+.listen-launch[aria-expanded="true"] {
+  background: var(--tint);
+}
 .listen-player {
   background: var(--tint);
   color: var(--ink);
@@ -624,7 +645,6 @@ body:has(.viewer[open]) {
     "Noto Sans Malayalam Variable",
     sans-serif;
 }
-.listen-launch,
 .listen-top span,
 .listen-controls,
 .listen-progress,

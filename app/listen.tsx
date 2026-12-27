@@ -7,7 +7,13 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { isAdminAudioPreview } from "./admin-audio-preview";
 
 type Preview = {
@@ -34,7 +40,15 @@ const labels = {
     recorded: "AI narration",
   },
 };
-export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
+export function Listen({
+  path,
+  lang,
+  children,
+}: {
+  path: string;
+  lang: "ml" | "en";
+  children: (button: ReactNode) => ReactNode;
+}) {
   const copy = labels[lang];
   const [preview, setPreview] = useState<Preview | null>(null);
   const [awaitingPreview, setAwaitingPreview] = useState(false);
@@ -404,120 +418,127 @@ export function Listen({ path, lang }: { path: string; lang: "ml" | "en" }) {
       for (const remove of listeners) remove();
     };
   }, [open, canPlay]);
-  if (!open)
-    return (
-      <button
-        type="button"
-        className="listen-launch"
-        disabled={awaitingPreview}
-        onClick={() => void show()}
-      >
-        <Headphones size={19} />
-        {copy.listen}
-      </button>
-    );
-  return (
-    <section
-      className="listen-player"
-      lang="en"
-      aria-label="Article audio player"
+  const heading = children(
+    <button
+      type="button"
+      className="listen-launch"
+      lang={lang}
+      aria-label={copy.listen}
+      title={copy.listen}
+      aria-expanded={open}
+      disabled={awaitingPreview}
+      onClick={() => (open ? close() : void show())}
     >
-      <div className="listen-top">
-        <span>
-          <Headphones size={18} />
-          {loading
-            ? "Loading…"
-            : manifest
-              ? preview?.mode === "draft"
-                ? "Private draft"
-                : copy.recorded
-              : copy.local}
-        </span>
-        <button type="button" onClick={close} aria-label="Close audio">
-          <X size={20} />
-        </button>
-      </div>
-      {!loading &&
-        (canPlay ? (
-          <>
-            <div className="listen-controls">
-              <button
-                type="button"
-                aria-label="Previous paragraph"
-                disabled={index === 0}
-                onClick={() => jump(Math.max(0, index - 1))}
-              >
-                <SkipBack size={20} />
-              </button>
-              <button
-                type="button"
-                className="listen-play"
-                aria-label={playing ? copy.pause : copy.play}
-                onClick={toggle}
-              >
-                {playing ? <Pause size={21} /> : <Play size={21} />}
-              </button>
-              <button
-                type="button"
-                aria-label="Next paragraph"
-                disabled={index >= total - 1}
-                onClick={() => jump(Math.min(total - 1, index + 1))}
-              >
-                <SkipForward size={20} />
-              </button>
-              <label>
-                Speed{" "}
-                <select
-                  value={speed}
-                  onChange={(e) => {
-                    const value = Number(e.target.value);
-                    speedRef.current = value;
-                    setSpeed(value);
-                    if (audio.current) audio.current.playbackRate = value;
-                    if (playing && !manifest) playAt(index);
-                  }}
-                >
-                  {[0.75, 1, 1.25, 1.5, 2].map((n) => (
-                    <option key={n} value={n}>
-                      {n}×
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="listen-progress">
-              <input
-                aria-label="Narration paragraph"
-                type="range"
-                min={0}
-                max={Math.max(0, total - 1)}
-                value={index}
-                onChange={(e) => jump(Number(e.target.value))}
-              />
-              <small>
-                {index + 1} / {total}
-              </small>
-            </div>
-            <label className="listen-follow">
-              <input
-                type="checkbox"
-                checked={follow}
-                onChange={(e) => {
-                  followRef.current = e.target.checked;
-                  setFollow(e.target.checked);
-                }}
-              />{" "}
-              Follow text
-            </label>
-          </>
-        ) : (
-          <p lang={lang}>
-            {preview && preview.mode !== "local"
-              ? "No matching saved narration."
-              : copy.noVoice}
-          </p>
-        ))}
-      {error && <output>{error}</output>}
-    </section>
+      <Headphones aria-hidden="true" />
+    </button>,
+  );
+  return (
+    <>
+      {heading}
+      {open && (
+        <section
+          className="listen-player"
+          lang="en"
+          aria-label="Article audio player"
+        >
+          <div className="listen-top">
+            <span>
+              <Headphones size={18} />
+              {loading
+                ? "Loading…"
+                : manifest
+                  ? preview?.mode === "draft"
+                    ? "Private draft"
+                    : copy.recorded
+                  : copy.local}
+            </span>
+            <button type="button" onClick={close} aria-label="Close audio">
+              <X size={20} />
+            </button>
+          </div>
+          {!loading &&
+            (canPlay ? (
+              <>
+                <div className="listen-controls">
+                  <button
+                    type="button"
+                    aria-label="Previous paragraph"
+                    disabled={index === 0}
+                    onClick={() => jump(Math.max(0, index - 1))}
+                  >
+                    <SkipBack size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    className="listen-play"
+                    aria-label={playing ? copy.pause : copy.play}
+                    onClick={toggle}
+                  >
+                    {playing ? <Pause size={21} /> : <Play size={21} />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next paragraph"
+                    disabled={index >= total - 1}
+                    onClick={() => jump(Math.min(total - 1, index + 1))}
+                  >
+                    <SkipForward size={20} />
+                  </button>
+                  <label>
+                    Speed{" "}
+                    <select
+                      value={speed}
+                      onChange={(e) => {
+                        const value = Number(e.target.value);
+                        speedRef.current = value;
+                        setSpeed(value);
+                        if (audio.current) audio.current.playbackRate = value;
+                        if (playing && !manifest) playAt(index);
+                      }}
+                    >
+                      {[0.75, 1, 1.25, 1.5, 2].map((n) => (
+                        <option key={n} value={n}>
+                          {n}×
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="listen-progress">
+                  <input
+                    aria-label="Narration paragraph"
+                    type="range"
+                    min={0}
+                    max={Math.max(0, total - 1)}
+                    value={index}
+                    onChange={(e) => jump(Number(e.target.value))}
+                  />
+                  <small>
+                    {index + 1} / {total}
+                  </small>
+                </div>
+                <label className="listen-follow">
+                  <input
+                    type="checkbox"
+                    checked={follow}
+                    onChange={(e) => {
+                      followRef.current = e.target.checked;
+                      setFollow(e.target.checked);
+                    }}
+                  />{" "}
+                  Follow text
+                </label>
+              </>
+            ) : (
+              <p lang={lang}>
+                {preview && preview.mode !== "local"
+                  ? "No matching saved narration."
+                  : copy.noVoice}
+              </p>
+            ))}
+          {error && <output>{error}</output>}
+        </section>
+      )}
+    </>
   );
 }
