@@ -2,11 +2,6 @@ window.setupAudioAdmin = (credential) => {
   const $ = (selector) => document.querySelector(selector);
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const story = $("#audio-story");
-  const voice = $("#local-voice");
-  const speak = $("#speak");
-  const stop = $("#stop-speech");
-  const audition = $("#audition");
-  const synth = window.speechSynthesis;
   let loaded = false;
   let catalog = [];
   let edition = null;
@@ -358,8 +353,6 @@ window.setupAudioAdmin = (credential) => {
     $("#preview-notice").textContent = "";
   }
   openPreview.onclick = () => {
-    stopSpeech();
-    audition.pause();
     const url = new URL(story.value, location.origin);
     url.searchParams.set("admin-audio-preview", "1");
     previewFrame.src = url.href;
@@ -369,7 +362,6 @@ window.setupAudioAdmin = (credential) => {
   };
   closePreview.onclick = hidePreview;
   previewSource.onchange = hidePreview;
-  voice.onchange = hidePreview;
   window.addEventListener("message", (e) => {
     if (
       previewFrame.hidden ||
@@ -383,7 +375,6 @@ window.setupAudioAdmin = (credential) => {
       {
         type: "geosgraph-audio-preview-config",
         mode: previewSource.value,
-        voiceURI: voice.value,
         ...(previewSource.value === "draft" ? { credential } : {}),
       },
       location.origin,
@@ -939,32 +930,12 @@ window.setupAudioAdmin = (credential) => {
       updateGeneration();
     }
   };
-  let voices = [];
-  let activeSpeech;
-  let fileUrl;
-  function refreshVoices() {
-    const current = voice.value;
-    voices = (synth?.getVoices() || []).filter(
-      (v) =>
-        v.localService && v.lang.toLowerCase().split("-")[0] === edition?.lang,
-    );
-    voice.replaceChildren(...voices.map((v) => new Option(v.name, v.voiceURI)));
-    if (voices.some((v) => v.voiceURI === current)) voice.value = current;
-    voice.disabled = !voices.length;
-    speak.disabled =
-      !voices.length || !edition?.segments.length || !!activeSpeech;
-    $("#voice-notice").textContent = voices.length
-      ? "Uses an installed voice for this article language."
-      : "No matching local voice is available in this browser.";
-  }
   async function selectEdition() {
     $("#connection-result").textContent = "";
     importFile.value = "";
     transferNotice.textContent =
       "No Google synthesis is used. Reading statistics and quota records are not transferred.";
     hidePreview();
-    stopSpeech();
-    audition.pause();
     edition = catalog.find((item) => item.path === story.value);
     if (!edition) return;
     displayRules([]);
@@ -1002,7 +973,6 @@ window.setupAudioAdmin = (credential) => {
       `Article published ${edition.date} · Narration uses the current article text automatically.`;
     await loadStatus();
     loading = false;
-    refreshVoices();
     updateGeneration();
   }
   async function loadCatalog() {
@@ -1046,15 +1016,6 @@ window.setupAudioAdmin = (credential) => {
     $("#connection-result").textContent = "";
     void loadQuote();
   };
-  function stopSpeech() {
-    if (activeSpeech) {
-      activeSpeech.onend = activeSpeech.onerror = null;
-      synth.cancel();
-      activeSpeech = undefined;
-    }
-    stop.disabled = true;
-    refreshVoices();
-  }
   function select(index) {
     tabs.forEach((tab, i) => {
       tab.setAttribute("aria-selected", String(index === i));
@@ -1063,13 +1024,10 @@ window.setupAudioAdmin = (credential) => {
         index !== i;
     });
     if (index === 1) {
-      refreshVoices();
       if (!loaded) void loadCatalog();
       else void refreshUsage();
     } else {
       hidePreview();
-      stopSpeech();
-      audition.pause();
     }
   }
   tabs.forEach((tab, i) => {
@@ -1085,67 +1043,4 @@ window.setupAudioAdmin = (credential) => {
       }
     };
   });
-  synth?.addEventListener("voiceschanged", refreshVoices);
-  speak.onclick = () => {
-    const selected = voices.find((v) => v.voiceURI === voice.value);
-    if (!selected || !synth) return;
-    const words = edition.segments
-      .map((s) => s.text)
-      .join(" ")
-      .split(/\s+/)
-      .slice(0, 32)
-      .join(" ");
-    hidePreview();
-    audition.pause();
-    const u = new SpeechSynthesisUtterance(words);
-    u.voice = selected;
-    u.lang = selected.lang;
-    activeSpeech = u;
-    stop.disabled = false;
-    speak.disabled = true;
-    u.onend = () => {
-      activeSpeech = undefined;
-      stop.disabled = true;
-      refreshVoices();
-    };
-    u.onerror = () => {
-      activeSpeech = undefined;
-      stop.disabled = true;
-      refreshVoices();
-      $("#voice-notice").textContent = "The device could not play this voice.";
-    };
-    synth.speak(u);
-  };
-  stop.onclick = stopSpeech;
-  $("#audio-file").onchange = (e) => {
-    audition.pause();
-    stopSpeech();
-    if (fileUrl) URL.revokeObjectURL(fileUrl);
-    const file = e.target.files[0];
-    if (!file) {
-      audition.hidden = true;
-      audition.removeAttribute("src");
-      return;
-    }
-    fileUrl = URL.createObjectURL(file);
-    audition.src = fileUrl;
-    audition.hidden = false;
-    $("#file-notice").textContent = `${file.name} · Local preview only`;
-  };
-  audition.onplay = () => {
-    hidePreview();
-    stopSpeech();
-  };
-  audition.onerror = () => {
-    $("#file-notice").textContent =
-      "This audio format could not be played in this browser.";
-  };
-  window.addEventListener(
-    "pagehide",
-    () => {
-      stopSpeech();
-      if (fileUrl) URL.revokeObjectURL(fileUrl);
-    },
-    { once: true },
-  );
 };

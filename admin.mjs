@@ -21,7 +21,7 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 .tabs{display:flex;gap:8px;margin:22px 0;border-bottom:1px solid #dedcd5}
 .tabs button{font:600 16px system-ui;border:0;border-bottom:3px solid transparent;border-radius:0;padding:12px 18px}
 .tabs button[aria-selected=true]{border-bottom-color:#a54726;color:#a54726}
-.audio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.audio-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px}
 .audio-grid article{min-width:0}
 #audio-panel audio{width:100%;margin-top:16px}
 #audio-panel input[type=file]{max-width:100%;font:inherit;margin-top:8px}
@@ -144,17 +144,6 @@ ${
 <h2>Article narration</h2>
 <label>Article and language<select id="audio-story" disabled><option>Loading articles…</option></select></label>
 <p id="narration-status" role="status">Open this tab to load available articles.</p>
-<article id="sync-preview">
-<h2>Synchronized article preview</h2>
-<p>Preview saved draft clips at any time. Playback is private and excluded from reading statistics.</p>
-<div class="preview-controls">
-<label>Playback source<select id="preview-source"><option value="local">Device voice (free)</option><option value="draft" disabled>Generated draft</option><option value="published" disabled>Published narration</option></select></label>
-<button id="open-preview" type="button" disabled>Open preview</button>
-<button id="close-preview" type="button" hidden>Close preview</button>
-</div>
-<small id="preview-notice" aria-live="polite"></small>
-<iframe id="preview-frame" title="Synchronized article preview" hidden></iframe>
-</article>
 <div class="audio-grid">
 <article>
 <h2>Narration</h2>
@@ -177,21 +166,18 @@ ${
 <small id="regenerate-clip-notice" aria-live="polite"></small>
 </details>
 </article>
-<article>
-<h2>Voice preview</h2>
-<p>Choose the device voice for samples and article previews.</p>
-<label>Local voice<select id="local-voice" disabled></select></label>
-<div class="audio-actions"><button id="speak" type="button" disabled>Play sample</button><button id="stop-speech" type="button" disabled>Stop</button></div>
-<small id="voice-notice" aria-live="polite"></small>
-<hr style="border:0;border-top:1px solid #dedcd5;margin:24px 0">
-<h2>Listen to an audio file</h2>
-<p>Listen to an MP3 on this device. To import a narration package, open Advanced below.</p>
-<label for="audio-file">Audio file</label>
-<input id="audio-file" type="file" accept="audio/*">
-<audio id="audition" controls hidden preload="metadata"></audio>
-<small id="file-notice" aria-live="polite">This file stays on your device. File playback has no text synchronization.</small>
-</article>
 </div>
+<article id="sync-preview">
+<h2>Synchronized article preview</h2>
+<p>Preview saved draft clips at any time. Playback is private and excluded from reading statistics.</p>
+<div class="preview-controls">
+<label>Playback source<select id="preview-source"><option value="local">Device voice (free)</option><option value="draft" disabled>Generated draft</option><option value="published" disabled>Published narration</option></select></label>
+<button id="open-preview" type="button" disabled>Open preview</button>
+<button id="close-preview" type="button" hidden>Close preview</button>
+</div>
+<small id="preview-notice" aria-live="polite"></small>
+<iframe id="preview-frame" title="Synchronized article preview" hidden></iframe>
+</article>
 <details id="audio-advanced">
 <summary>Advanced <span>Transfer, pronunciation and diagnostics</span></summary>
 
@@ -223,7 +209,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=19"></script>
+<script src="/audio-admin.js?v=20"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
