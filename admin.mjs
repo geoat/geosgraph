@@ -139,6 +139,18 @@ ${
 <small id="preview-notice" aria-live="polite"></small>
 <iframe id="preview-frame" title="Synchronized article preview" hidden></iframe>
 </article>
+<article id="audio-transfer" style="margin:20px 0">
+<h2>Transfer narration</h2>
+<p>${preview ? 'This is a preview environment. Export the audio here, then import it in the <a href="https://geosgraph.org/admin" target="_blank" rel="noopener noreferrer">production admin</a> once the same article is deployed.' : "This is production. Import a narration package from a preview to create a private draft. Review and publish it when ready."}</p>
+<label>Export source<select id="export-source"><option value="published" disabled>Published narration</option><option value="draft" disabled>Completed draft</option></select></label>
+<div class="audio-actions"><button type="button" id="export-audio" disabled>Download audio package</button></div>
+<hr style="border:0;border-top:1px solid #dedcd5;margin:20px 0">
+<label for="import-audio-file">Import audio package</label>
+<input id="import-audio-file" type="file" accept=".json,application/json" style="max-width:100%">
+<div class="audio-actions"><button type="button" id="import-audio" disabled>Import as private draft</button></div>
+<progress id="transfer-progress" max="1" value="0" style="width:100%" hidden></progress>
+<small id="transfer-notice" role="status">No Google synthesis is used. Reading statistics and quota records are not transferred.</small>
+</article>
 <div class="audio-grid">
 <article>
 <h2>Generate synchronized audio</h2>
@@ -168,7 +180,7 @@ ${
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=7"></script>
+<script src="/audio-admin.js?v=8"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

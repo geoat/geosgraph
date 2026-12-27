@@ -28,6 +28,139 @@ window.setupAudioAdmin = (credential) => {
   const openPreview = $("#open-preview");
   const closePreview = $("#close-preview");
   let published = false;
+  const exportSource = $("#export-source");
+  const exportAudio = $("#export-audio");
+  const importFile = $("#import-audio-file");
+  const importAudio = $("#import-audio");
+  const transferProgress = $("#transfer-progress");
+  const transferNotice = $("#transfer-notice");
+  const packageLimit = 64 * 1024 * 1024;
+  function updateTransfer() {
+    const busy = loading || running || testing || !loaded;
+    exportSource.options[0].disabled = !published;
+    exportSource.options[1].disabled =
+      !draft || draft.generated !== draft.segments.length;
+    if (exportSource.selectedOptions[0]?.disabled)
+      exportSource.value = published ? "published" : "draft";
+    exportSource.disabled =
+      busy || (!published && exportSource.options[1].disabled);
+    exportAudio.disabled = exportSource.disabled;
+    importFile.disabled = busy;
+    importAudio.disabled = busy || !importFile.files.length;
+  }
+  importFile.onchange = updateTransfer;
+  exportAudio.onclick = async () => {
+    const source = exportSource.value;
+    running = true;
+    updateGeneration();
+    transferProgress.hidden = false;
+    transferProgress.value = 0;
+    try {
+      const manifest = await api("export-manifest", { source });
+      const clips = [];
+      transferProgress.max = manifest.total;
+      let size = 0;
+      for (let index = 0; index < manifest.total; index++) {
+        transferNotice.textContent = `Downloading clip ${index + 1} of ${manifest.total}…`;
+        const clip = await api("export-clip", {
+          source,
+          version: manifest.version,
+          index,
+        });
+        size += clip.mp3.length;
+        if (size > packageLimit - 100000)
+          throw Error(
+            "This narration exceeds the 64 MB transfer package limit.",
+          );
+        clips.push(clip);
+        transferProgress.value = index + 1;
+      }
+      const blob = new Blob([JSON.stringify({ manifest, clips })], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${manifest.path.slice(1).replaceAll("/", "-")}-${manifest.version.slice(0, 8)}.geosgraph-audio.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      transferNotice.textContent =
+        "Package downloaded. Import it in the target environment's Audio tab.";
+    } catch (error) {
+      transferNotice.textContent = error.message;
+    } finally {
+      running = false;
+      transferProgress.hidden = true;
+      updateGeneration();
+    }
+  };
+  importAudio.onclick = async () => {
+    const file = importFile.files[0];
+    if (!file) return;
+    running = true;
+    updateGeneration();
+    transferProgress.hidden = false;
+    transferProgress.value = 0;
+    try {
+      if (file.size > packageLimit)
+        throw Error("Audio package exceeds the 64 MB limit.");
+      const { manifest, clips } = JSON.parse(await file.text());
+      if (
+        manifest?.format !== "geosgraph-narration-v1" ||
+        !Array.isArray(clips) ||
+        clips.length !== manifest.total ||
+        clips.length !== edition.segments.length ||
+        manifest.path !== edition.path ||
+        manifest.language !== edition.lang ||
+        clips.some(
+          (clip) =>
+            typeof clip?.mp3 !== "string" ||
+            clip.mp3.length > 1000000 ||
+            !/^[a-f0-9]{64}$/.test(clip.sha256 ?? ""),
+        )
+      )
+        throw Error("Invalid audio package or wrong article/language.");
+      if (
+        !confirm(
+          `Import ${clips.length} clips into ${location.hostname}? ${draft && draft.importedFrom !== manifest.version ? "The current private draft will be replaced. " : ""}Published audio will not change until you publish.`,
+        )
+      )
+        return;
+      transferNotice.textContent = "Checking article compatibility…";
+      draft = await api("import-start", {
+        manifest,
+        expectedDraft: draft?.version ?? null,
+      });
+      cloudVoice.value = draft.voice;
+      hidePreview();
+      transferProgress.max = clips.length;
+      for (let index = 0; index < clips.length; index++) {
+        transferNotice.textContent = `Importing clip ${index + 1} of ${clips.length}…`;
+        draft = await api("import-clip", {
+          version: draft.version,
+          index,
+          mp3: clips[index].mp3,
+          sha256: clips[index].sha256,
+        });
+        transferProgress.value = index + 1;
+      }
+      await loadStatus();
+      transferNotice.textContent =
+        "Import complete. Open the generated draft in the synchronized preview, then publish when ready.";
+      importFile.value = "";
+    } catch (error) {
+      await loadStatus();
+      transferNotice.textContent = `${error.message} Select the same package to retry an interrupted import.`;
+    } finally {
+      running = false;
+      transferProgress.hidden = true;
+      updateGeneration();
+      if (draft?.importedFrom && draft.generated === draft.segments.length)
+        previewSource.value = "draft";
+    }
+  };
   function hidePreview() {
     previewFrame.hidden = true;
     previewFrame.removeAttribute("src");
@@ -186,13 +319,17 @@ window.setupAudioAdmin = (credential) => {
   };
   function updateGeneration() {
     testGoogle.disabled = loading || running || testing || !loaded;
+    updateTransfer();
 
     forecast();
-    $("#cost-estimate").textContent = quote
-      ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
-      : quoteFailed
-        ? "Estimate unavailable. Reload to try again."
-        : "Checking which clips can be reused…";
+    $("#cost-estimate").textContent =
+      draft?.importedFrom && draft.voice === cloudVoice.value
+        ? `${draft.generated} of ${draft.segments.length} clips imported · No Google synthesis required.`
+        : quote
+          ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
+          : quoteFailed
+            ? "Estimate unavailable. Reload to try again."
+            : "Checking which clips can be reused…";
     const matches =
       !!draft &&
       draft.voice === cloudVoice.value &&
@@ -221,7 +358,7 @@ window.setupAudioAdmin = (credential) => {
       !quote ||
       quote.unchanged ||
       (!configured && quote.newCharacters > 0);
-    resume.hidden = !matches || complete;
+    resume.hidden = !matches || complete || !!draft?.importedFrom;
     resume.disabled = testing || running || loading || !configured;
     publish.hidden = !complete;
     publish.disabled = testing || running || loading || !complete;
@@ -249,7 +386,9 @@ window.setupAudioAdmin = (credential) => {
         cloudNotice.textContent =
           draft.generated === draft.segments.length
             ? "Draft ready for private preview."
-            : `Draft paused at ${draft.generated} of ${draft.segments.length} clips.`;
+            : draft.importedFrom
+              ? `Import paused at ${draft.generated} of ${draft.segments.length} clips. Select the same package to resume.`
+              : `Draft paused at ${draft.generated} of ${draft.segments.length} clips.`;
       else if (quote.unchanged)
         cloudNotice.textContent = "Published audio is up to date.";
       else
@@ -401,6 +540,9 @@ window.setupAudioAdmin = (credential) => {
   }
   async function selectEdition() {
     $("#connection-result").textContent = "";
+    importFile.value = "";
+    transferNotice.textContent =
+      "No Google synthesis is used. Reading statistics and quota records are not transferred.";
     hidePreview();
     stopSpeech();
     audition.pause();

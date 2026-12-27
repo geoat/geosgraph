@@ -494,11 +494,169 @@ export class NarrationStore {
         return json({ error: "Invalid clip" }, 404);
       return this.audioResponse(draft.version, data.index, true);
     }
+    if (["export-manifest", "export-clip"].includes(action)) {
+      const source =
+        data.source === "draft"
+          ? draft
+          : data.source === "published"
+            ? published
+            : null;
+      if (!source || this.count(source.version) !== source.segments.length)
+        return json({ error: "Select a complete narration to export." }, 409);
+      if (action === "export-manifest")
+        return json({
+          format: "geosgraph-narration-v1",
+          version: source.version,
+          path: source.path,
+          language: source.language,
+          voice: source.voice,
+          contentHash: source.contentHash,
+          generatedAt:
+            source.generatedAt ?? source.startedAt ?? source.publishedAt,
+          total: source.segments.length,
+        });
+      if (
+        data.version !== source.version ||
+        !Number.isInteger(data.index) ||
+        data.index < 0 ||
+        data.index >= source.segments.length
+      )
+        return json({ error: "Narration changed. Export again." }, 409);
+      const mp3 = this.clip(source.version, data.index);
+      return mp3
+        ? json({
+            mp3,
+            sha256: await hash(
+              JSON.stringify([source.version, data.index, mp3]),
+            ),
+          })
+        : json({ error: "Clip unavailable." }, 409);
+    }
     if (this.pending)
       return json(
         { error: "Generation is already running. Try again shortly." },
         409,
       );
+    if (action === "import-start") {
+      this.pending = true;
+      try {
+        const manifest = data.manifest;
+        if (
+          manifest?.format !== "geosgraph-narration-v1" ||
+          typeof manifest.version !== "string" ||
+          !/^[a-f0-9-]{36}$/.test(manifest.version) ||
+          typeof manifest.generatedAt !== "string" ||
+          manifest.generatedAt.length > 40 ||
+          !Number.isFinite(Date.parse(manifest.generatedAt)) ||
+          manifest.path !== data.edition?.path ||
+          manifest.language !== data.edition?.lang
+        )
+          return json(
+            { error: "Invalid audio package or wrong article/language." },
+            400,
+          );
+        const plan = await this.plan(
+          { edition: data.edition, voice: manifest.voice },
+          null,
+        );
+        if (
+          !plan ||
+          plan.contentHash !== manifest.contentHash ||
+          plan.segments.length !== manifest.total
+        )
+          return json(
+            {
+              error:
+                "Audio does not match the deployed article. Deploy the matching article first.",
+            },
+            409,
+          );
+        if (
+          draft?.importedFrom === manifest.version &&
+          draft.contentHash === plan.contentHash &&
+          draft.voice === plan.voice
+        )
+          return json(this.draftStatus(draft));
+        if ((draft?.version ?? null) !== data.expectedDraft)
+          return json(
+            { error: "The current draft changed. Reload before replacing it." },
+            409,
+          );
+        const { reusable, newCharacters, reused, ...meta } = plan;
+        const next = {
+          ...meta,
+          version: crypto.randomUUID(),
+          importedFrom: manifest.version,
+          generatedAt: manifest.generatedAt,
+          startedAt: new Date().toISOString(),
+          durations: plan.segments.map(() => null),
+          reused: 0,
+        };
+        this.save("draft", next);
+        if (draft && draft.version !== published?.version)
+          this.sql.exec(
+            "DELETE FROM narration_clips WHERE version=?",
+            draft.version,
+          );
+        return json(this.draftStatus(next));
+      } finally {
+        this.pending = false;
+      }
+    }
+    if (action === "import-clip") {
+      if (
+        !draft?.importedFrom ||
+        draft.version !== data.version ||
+        !matchesEdition(draft, data.edition)
+      )
+        return json(
+          { error: "Imported draft changed. Select the same package again." },
+          409,
+        );
+      if (
+        !Number.isInteger(data.index) ||
+        data.index < 0 ||
+        data.index >= draft.segments.length ||
+        typeof data.mp3 !== "string" ||
+        data.mp3.length > 1000000 ||
+        !/^[a-f0-9]{64}$/.test(data.sha256 ?? "")
+      )
+        return json({ error: "Invalid audio clip." }, 400);
+      this.pending = true;
+      try {
+        let duration;
+        try {
+          if (
+            (await hash(
+              JSON.stringify([draft.importedFrom, data.index, data.mp3]),
+            )) !== data.sha256
+          )
+            throw Error();
+          duration = mp3Duration(data.mp3);
+          if (!duration) throw Error();
+        } catch {
+          return json({ error: "Invalid or damaged MP3 clip." }, 400);
+        }
+        const previous = this.clip(draft.version, data.index);
+        if (previous && previous !== data.mp3)
+          return json(
+            { error: "Clip differs from the previously imported package." },
+            409,
+          );
+        if (!previous)
+          this.sql.exec(
+            "INSERT INTO narration_clips VALUES(?,?,?)",
+            draft.version,
+            data.index,
+            data.mp3,
+          );
+        draft.durations[data.index] = duration;
+        this.save("draft", draft);
+        return json(this.draftStatus(draft));
+      } finally {
+        this.pending = false;
+      }
+    }
     if (action === "quote" || action === "start") {
       // Hold the lock across hashing, so another start or publish can't change
       // the published snapshot while the replacement is being planned.
@@ -524,14 +682,19 @@ export class NarrationStore {
           contentHash: plan.contentHash,
           reused: ready?.size ?? plan.reused,
           total: plan.segments.length,
-          newCharacters: ready
-            ? plan.segments.reduce(
-                (sum, segment, index) =>
-                  sum +
-                  (ready.has(index) ? 0 : Array.from(segment.source).length),
-                0,
-              )
-            : plan.newCharacters,
+          newCharacters:
+            matchingDraft && draft.importedFrom
+              ? 0
+              : ready
+                ? plan.segments.reduce(
+                    (sum, segment, index) =>
+                      sum +
+                      (ready.has(index)
+                        ? 0
+                        : Array.from(segment.source).length),
+                    0,
+                  )
+                : plan.newCharacters,
           unchanged:
             published?.contentHash === plan.contentHash &&
             published?.voice === plan.voice,
@@ -544,6 +707,14 @@ export class NarrationStore {
                 "Configure the Google TTS credential on this preview first.",
             },
             503,
+          );
+        if (matchingDraft && draft.importedFrom)
+          return json(
+            {
+              error:
+                "Resume importing the audio package instead of generating clips.",
+            },
+            409,
           );
         if (quote.unchanged) return json({ unchanged: true });
         if (matchingDraft)
@@ -582,6 +753,14 @@ export class NarrationStore {
     if (!draft || draft.version !== data.version)
       return json({ error: "Draft no longer available" }, 409);
     if (action === "generate") {
+      if (draft.importedFrom)
+        return json(
+          {
+            error:
+              "Resume importing the audio package instead of generating clips.",
+          },
+          409,
+        );
       const index = data.index;
       if (
         !Number.isInteger(index) ||
@@ -650,6 +829,7 @@ export class NarrationStore {
         generatedAt:
           draft.generatedAt ?? draft.startedAt ?? new Date().toISOString(),
         publishedAt: new Date().toISOString(),
+        ...(draft.importedFrom ? { importedFrom: draft.importedFrom } : {}),
         durations,
         durationSeconds: durations.every((d) => d !== null)
           ? Math.round(durations.reduce((sum, d) => sum + d, 0))

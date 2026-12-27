@@ -87,6 +87,7 @@ export async function statsRoute(request, env) {
     const path = url.searchParams.get("path");
     if (!/^\/\d{4}\/[a-z0-9-]+\/(ml|en)$/.test(path || "")) return empty(404);
     const action = url.searchParams.get("action");
+    const bodyLimit = action === "import-clip" ? 1010000 : 100000;
     if (request.method === "GET") {
       if (!["manifest", "clip"].includes(action)) return empty(404);
     } else {
@@ -96,12 +97,12 @@ export async function statsRoute(request, env) {
         .get("Authorization")
         ?.match(/^Bearer (\S+)$/)?.[1];
       if (!(await authorized(token, id))) return empty(401);
-      if (Number(request.headers.get("Content-Length")) > 100000)
+      if (Number(request.headers.get("Content-Length")) > bodyLimit)
         return empty(413);
     }
     if (action === "usage") return usageRequest(env);
     let body = request.method === "POST" ? await request.text() : undefined;
-    if (body && new TextEncoder().encode(body).length > 100000)
+    if (body && new TextEncoder().encode(body).length > bodyLimit)
       return empty(413);
     // Only article editions present in this deployed build can allocate storage.
     const catalog = await getCatalog(env.ASSETS, origin);
@@ -110,9 +111,15 @@ export async function statsRoute(request, env) {
     if (!edition) return empty(404);
     if (
       request.method === "POST" &&
-      ["quote", "start", "generate", "publish", "test-connection"].includes(
-        action,
-      )
+      [
+        "quote",
+        "start",
+        "generate",
+        "publish",
+        "test-connection",
+        "import-start",
+        "import-clip",
+      ].includes(action)
     ) {
       const input = await new Response(body || "{}").json().catch(() => null);
       if (!input || typeof input !== "object") return empty(400);
@@ -122,6 +129,18 @@ export async function statsRoute(request, env) {
         version: input.version,
         index: input.index,
         expectedHash: input.expectedHash,
+        ...(action === "import-start"
+          ? {
+              manifest: input.manifest,
+              expectedDraft: input.expectedDraft,
+            }
+          : {}),
+        ...(action === "import-clip"
+          ? {
+              mp3: input.mp3,
+              sha256: input.sha256,
+            }
+          : {}),
         edition,
       });
     }

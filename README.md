@@ -127,3 +127,20 @@ Replaying, reusing, publishing and device speech do not consume new characters.
 The estimate starts when tracking begins and excludes other apps and environments.
 Check Google Cloud Billing for account-wide charges. The displayed monthly
 free allowance is a pricing threshold and does not block generation.
+
+### Transfer narration between preview and production
+
+After generating all clips in a preview, sign in to **Admin → Audio → Transfer narration**.
+Choose **Completed draft** or **Published narration**, then download the audio package
+(`.geosgraph-audio.json`, up to 64 MiB). The package contains only narration metadata,
+clip data and checksums, not Google credentials, usage or reading statistics.
+
+Deploy the matching article and audio functionality to the destination (e.g. main),
+then sign in to that environment's admin and select the same article/language.
+Choose the package and click **Import as private draft**. Existing published audio
+remains live. The server verifies the content hash against the destination's article,
+validates the clip checksums and recalculates durations without calling Google.
+Resume an interrupted import by selecting the same package again.
+Preview the imported draft in the synchronized article player, then click Publish.
+Import creates only a draft in the selected environment; it never changes the
+source environment. Replacing an existing draft requires confirmation.

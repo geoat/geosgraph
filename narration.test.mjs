@@ -206,7 +206,14 @@ test("audio mutation requires Google authorization", async () => {
     env,
   );
   assert.equal(res.status, 401);
-  for (const action of ["preview-manifest", "preview-clip"]) {
+  for (const action of [
+    "preview-manifest",
+    "preview-clip",
+    "export-manifest",
+    "export-clip",
+    "import-start",
+    "import-clip",
+  ]) {
     const previewUrl = `${origin}/api/audio?action=${action}&path=${encodeURIComponent(articlePath)}`;
     assert.equal(
       (await worker.fetch(new Request(previewUrl), env)).status,
@@ -293,4 +300,178 @@ test("public audio only allocates known, independently keyed editions", async ()
     narrationObjectName(articlePath, true),
     narrationObjectName("/2026/christmas-netherlands/en", true),
   ]);
+});
+
+test("transfer between isolated environments preserves synchronization without synthesis", async () => {
+  const makeStore = (generate) => {
+    const db = new DatabaseSync(":memory:");
+    const store = new NarrationStore(
+      {
+        exec(q, ...args) {
+          const rows = db.prepare(q).all(...args);
+          return { toArray: () => rows };
+        },
+      },
+      { GOOGLE_TTS_SERVICE_ACCOUNT: "test" },
+      generate,
+    );
+    const route = (action, body, extra = "") =>
+      store.fetch(
+        new Request(
+          `https://internal/narration?action=${action}${extra}`,
+          body === undefined
+            ? {}
+            : { method: "POST", body: JSON.stringify(body) },
+        ),
+      );
+    return { db, route };
+  };
+  const edition = {
+    path: articlePath,
+    lang: "ml",
+    date: "2026-12-24",
+    segments: [
+      { type: "heading", text: "Heading" },
+      { type: "paragraph", text: "Article" },
+    ],
+  };
+  const voice = "ml-IN-Chirp3-HD-Kore";
+  const frame = Buffer.alloc(417);
+  frame.set([0xff, 0xfb, 0x90, 0]);
+  const mp3 = frame.toString("base64");
+  let synthCalls = 0;
+  const source = makeStore(async () => {
+    synthCalls++;
+    return mp3;
+  });
+  const target = makeStore(async () => {
+    synthCalls++;
+    return mp3;
+  });
+  const prepare = async (route) => {
+    const { version } = await (await route("start", { edition, voice })).json();
+    assert.equal(
+      (await route("export-manifest", { source: "draft" })).status,
+      409,
+    );
+    for (let index = 0; index < edition.segments.length; index++)
+      assert.equal(
+        (await route("generate", { edition, version, index })).status,
+        200,
+      );
+    return version;
+  };
+  try {
+    const original = await prepare(target.route);
+    await target.route("publish", { edition, version: original });
+    const version = await prepare(source.route);
+    const manifest = await (
+      await source.route("export-manifest", { source: "draft" })
+    ).json();
+    assert.equal(manifest.contentHash.length, 64);
+    assert.equal(manifest.version, version);
+    assert.equal(manifest.total, 2);
+    const clips = [];
+    for (let index = 0; index < manifest.total; index++)
+      clips.push(
+        await (
+          await source.route("export-clip", { source: "draft", version, index })
+        ).json(),
+      );
+    await source.route("publish", { edition, version });
+    assert.equal(
+      (
+        await (
+          await source.route("export-manifest", { source: "published" })
+        ).json()
+      ).version,
+      version,
+    );
+    const start = { manifest, edition, expectedDraft: null };
+    assert.equal(
+      (
+        await target.route("import-start", {
+          ...start,
+          edition: {
+            ...edition,
+            segments: [{ type: "heading", text: "Changed" }],
+          },
+        })
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await target.route("import-start", {
+          ...start,
+          manifest: { ...manifest, language: "en" },
+        })
+      ).status,
+      400,
+    );
+    const imported = await (await target.route("import-start", start)).json();
+    assert.equal(imported.importedFrom, version);
+    assert.notEqual(imported.version, version);
+    const upload = (index, override = {}) =>
+      target.route("import-clip", {
+        ...clips[index],
+        edition,
+        version: imported.version,
+        index,
+        ...override,
+      });
+    assert.equal((await upload(0, { sha256: "0".repeat(64) })).status, 400);
+    assert.equal((await upload(0, clips[1])).status, 400);
+    assert.equal((await upload(0)).status, 200);
+    assert.equal((await upload(0)).status, 200);
+    assert.equal(
+      (
+        await target.route("generate", {
+          edition,
+          version: imported.version,
+          index: 1,
+        })
+      ).status,
+      409,
+    );
+    assert.equal(
+      (await target.route("publish", { edition, version: imported.version }))
+        .status,
+      409,
+    );
+    assert.equal(
+      (await (await target.route("manifest")).json()).version,
+      original,
+    );
+    const resumed = await (await target.route("import-start", start)).json();
+    assert.equal(resumed.version, imported.version);
+    assert.equal(resumed.generated, 1);
+    assert.equal((await upload(1)).status, 200);
+    const previousUsage = synthCalls;
+    assert.equal(
+      (await target.route("publish", { edition, version: imported.version }))
+        .status,
+      200,
+    );
+    const published = await (await target.route("manifest")).json();
+    assert.equal(published.version, imported.version);
+    assert.equal(published.generatedAt, manifest.generatedAt);
+    assert.equal(published.contentHash, manifest.contentHash);
+    assert.deepEqual(
+      published.segments,
+      edition.segments.map((x) => x.text),
+    );
+    assert.deepEqual(published.durations, [mp3Duration(mp3), mp3Duration(mp3)]);
+    assert.equal(synthCalls, previousUsage);
+    assert.equal(synthCalls, 4);
+    const result = await target.route(
+      "clip",
+      undefined,
+      `&version=${published.version}&index=1`,
+    );
+    assert.deepEqual(Buffer.from(await result.arrayBuffer()), frame);
+  } finally {
+    source.db.close();
+    target.db.close();
+  }
 });
