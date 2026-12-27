@@ -11,7 +11,11 @@
     "build:worker": "WORKERS_BUILD=1 next build",
     "deploy": "npm run build:worker && wrangler deploy",
     "preview:local": "npm run build:worker && wrangler dev",
-    "preview": "npm run build:worker && wrangler preview --config wrangler.jsonc"
+    "preview": "npm run build:worker && wrangler preview --config wrangler.jsonc",
+    "speech": "node scripts/build-speech.mjs",
+    "prebuild": "npm run speech",
+    "prebuild:worker": "npm run speech",
+    "predev": "npm run speech"
   },
   "dependencies": {
     "@fontsource-variable/newsreader": "^6.0.0",
@@ -31,12 +35,17 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.2",
+    "@breezystack/lamejs": "1.2.7",
+    "@huggingface/transformers": "3.8.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@tailwindcss/typography": "^0.5.20",
     "@types/mdast": "^4.0.4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.28.2",
+    "kokoro-js": "1.2.1",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "wrangler": "^4.177.0"

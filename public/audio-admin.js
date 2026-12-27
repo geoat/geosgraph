@@ -15,6 +15,46 @@ window.setupAudioAdmin = (credential) => {
   let quoteFailed = false;
   let loading = false;
   const cloudVoice = $("#cloud-voice");
+  const localVoice = "en-Kokoro-v1-q8-af_heart";
+  const canLocal =
+    location.hostname === "develop-geosgraph.arungeothomas-144.workers.dev";
+  const isLocal = () => cloudVoice.value === localVoice;
+  let speechWorker;
+  let pauseRequested = false;
+  const pauseLocal = $("#pause-local");
+  pauseLocal.onclick = () => {
+    pauseRequested = true;
+    pauseLocal.disabled = true;
+  };
+  function localClip(text) {
+    return new Promise((resolve, reject) => {
+      speechWorker ??= new Worker("/local-speech/worker.js", {
+        type: "module",
+      });
+      const fail = (message) => {
+        speechWorker?.terminate();
+        speechWorker = null;
+        reject(Error(message));
+      };
+      speechWorker.onerror = () =>
+        fail("Local speech worker failed. Try a desktop browser.");
+      speechWorker.onmessage = ({ data }) => {
+        if (data.progress !== undefined) {
+          $("#model-status").textContent =
+            `Downloading model · ${data.progress}%`;
+        } else if (data.error) fail(data.error);
+        else if (data.buffer) {
+          $("#model-status").textContent = "Local model ready";
+          const bytes = new Uint8Array(data.buffer);
+          let binary = "";
+          for (let i = 0; i < bytes.length; i += 8192)
+            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+          resolve(btoa(binary));
+        }
+      };
+      speechWorker.postMessage({ text });
+    });
+  }
   let draft = null;
   let configured = false;
   let running = false;
@@ -333,7 +373,7 @@ window.setupAudioAdmin = (credential) => {
   function forecast() {
     const node = $("#usage-forecast");
     node.textContent = "";
-    if (!usage || !quote || running || loading || dirty) return;
+    if (isLocal() || !usage || !quote || running || loading || dirty) return;
     if (usage.limit === 0) return;
     if (quote.newCharacters > usage.available) {
       node.textContent =
@@ -416,6 +456,7 @@ window.setupAudioAdmin = (credential) => {
   }
   $("#refresh-usage").onclick = refreshUsage;
   function usageWarning() {
+    if (isLocal()) return "";
     if (!usage) return "The remaining free allowance is unknown. ";
     if (quote?.newCharacters > usage.remaining)
       return "This exceeds the estimated free allowance and may incur charges. ";
@@ -441,19 +482,27 @@ window.setupAudioAdmin = (credential) => {
   };
   function updateGeneration() {
     const overLimit =
-      !!usage && !!quote && quote.newCharacters > usage.available;
-    const locked = usage?.limit === 0;
+      !isLocal() && !!usage && !!quote && quote.newCharacters > usage.available;
+    const local = isLocal();
+    const locked = local ? !canLocal : usage?.limit === 0;
+    $("#model-status").hidden = !local || !canLocal;
+    if (local && !speechWorker && !running)
+      $("#model-status").textContent =
+        "Runs on this device. First use downloads about 92 MB of model data plus runtime.";
+    pauseLocal.hidden = !local || !running;
+    pauseLocal.disabled = pauseRequested;
     $("#generation-hint").textContent = locked
       ? "Import a package under Advanced, then preview and publish the draft here."
       : "Only changed text needs new audio. Changing the voice regenerates every clip.";
-    $("#pronunciations").hidden = locked;
-    testGoogle.closest("article").hidden = locked;
+    $("#pronunciations").hidden = !canLocal && locked;
+    testGoogle.closest("article").hidden = locked || local;
     $("#audio-advanced summary span").textContent = locked
       ? "Transfer narration"
       : "Transfer, pronunciation and diagnostics";
-    $("#usage dl").hidden = locked;
-    $("#usage-meter").hidden = locked || !usage;
-    testGoogle.disabled = locked || loading || running || testing || !loaded;
+    $("#usage dl").hidden = !canLocal && locked;
+    $("#usage-meter").hidden = (!canLocal && locked) || !usage;
+    testGoogle.disabled =
+      local || locked || loading || running || testing || !loaded;
     updateTransfer();
     $("#rule-fields").disabled = running || testing || loading || !loaded;
     $("#save-pronunciations").disabled = !dirty;
@@ -468,11 +517,13 @@ window.setupAudioAdmin = (credential) => {
           draft.voice === cloudVoice.value &&
           draft.contentHash === quote?.contentHash
         ? `${draft.generated} of ${draft.segments.length} clips imported · No Google synthesis required.`
-        : quote
-          ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
-          : quoteFailed
-            ? "Estimate unavailable. Reload to try again."
-            : "Checking which clips can be reused…";
+        : quote && local
+          ? `${quote.reused} of ${quote.total} clips ready · 0 Google characters · $0.00 synthesis cost`
+          : quote
+            ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
+            : quoteFailed
+              ? "Estimate unavailable. Reload to try again."
+              : "Checking which clips can be reused…";
     if (locked && !draft) $("#cost-estimate").textContent = "";
     const matches =
       !!draft &&
@@ -493,8 +544,7 @@ window.setupAudioAdmin = (credential) => {
     }
     openPreview.disabled = !loaded || loading;
     story.disabled = dirty || testing || loading || running || !catalog.length;
-    cloudVoice.disabled =
-      locked || dirty || testing || loading || running || !loaded;
+    cloudVoice.disabled = dirty || testing || loading || running || !loaded;
     gen.disabled =
       overLimit ||
       dirty ||
@@ -504,10 +554,15 @@ window.setupAudioAdmin = (credential) => {
       testing ||
       !quote ||
       quote.unchanged ||
-      (!configured && quote.newCharacters > 0);
+      (!local && !configured && quote.newCharacters > 0);
     resume.hidden = locked || !matches || complete || !!draft?.importedFrom;
     resume.disabled =
-      overLimit || dirty || testing || running || loading || !configured;
+      overLimit ||
+      dirty ||
+      testing ||
+      running ||
+      loading ||
+      (!local && !configured);
     removePublished.hidden = !published;
     removePublished.disabled =
       !publishedVersion || dirty || testing || running || loading || !loaded;
@@ -545,11 +600,13 @@ window.setupAudioAdmin = (credential) => {
         cloudNotice.textContent = "Published audio is up to date.";
       else
         cloudNotice.textContent =
-          usage?.limit === 0
-            ? ""
-            : configured
-              ? "Ready to generate a draft."
-              : "Cloud generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret.";
+          isLocal() && canLocal
+            ? "Ready to generate locally."
+            : usage?.limit === 0
+              ? ""
+              : configured
+                ? "Ready to generate a draft."
+                : "Cloud generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret.";
     } catch (e) {
       if (id === quoteRequest) {
         quoteFailed = true;
@@ -586,6 +643,7 @@ window.setupAudioAdmin = (credential) => {
     }
   }
   async function generate() {
+    pauseRequested = false;
     running = true;
     updateGeneration();
     try {
@@ -593,12 +651,18 @@ window.setupAudioAdmin = (credential) => {
       for (let i = 0; i < draft.segments.length; i++) {
         if (ready.has(i)) continue;
         cloudNotice.textContent = `Generating clip ${i + 1} of ${draft.segments.length}…`;
-        const result = await api("generate", {
-          version: draft.version,
-          index: i,
-        });
+        if (pauseRequested) break;
+        const segment = draft.segments[i];
+        const result = isLocal()
+          ? await api("local-clip", {
+              version: draft.version,
+              index: i,
+              segmentHash: segment.hash,
+              mp3: await localClip(segment.text ?? segment.source),
+            })
+          : await api("generate", { version: draft.version, index: i });
         draft.generated = result.generated;
-        void refreshUsage();
+        if (!isLocal()) void refreshUsage();
         ready.add(i);
         draft.readyIndices = Array.from(ready);
         updateGeneration();
@@ -629,7 +693,7 @@ window.setupAudioAdmin = (credential) => {
     running = true;
     updateGeneration();
     try {
-      const data = await api("start", {
+      const data = await api(isLocal() ? "local-start" : "start", {
         voice: cloudVoice.value,
         expectedHash: quote.contentHash,
       });
@@ -749,6 +813,12 @@ window.setupAudioAdmin = (credential) => {
           new Option(`Chirp HD · ${name}`, `${prefix}-Chirp3-HD-${name}`),
       ),
     );
+    if (edition.lang === "en") {
+      cloudVoice.prepend(
+        new Option("Kokoro · Heart (local, free)", localVoice),
+      );
+      cloudVoice.value = canLocal ? localVoice : cloudVoice.options[1].value;
+    }
     const counts = edition.segments.reduce((out, segment) => {
       out[segment.type] = (out[segment.type] || 0) + 1;
       return out;

@@ -7,6 +7,7 @@ import {
 import { pronunciationPlan } from "./pronunciation.mjs";
 
 export const articlePath = "/2026/christmas-netherlands/ml";
+export const localVoice = "en-Kokoro-v1-q8-af_heart";
 const voiceNames = ["Achernar", "Charon", "Kore"];
 const languageCodes = { ml: "ml-IN", en: "en-US" };
 export function narrationObjectName(path, preview) {
@@ -376,7 +377,8 @@ export class NarrationStore {
     const code = languageCodes[edition?.lang];
     if (
       !code ||
-      !voiceNames.some((name) => voice === `${code}-Chirp3-HD-${name}`) ||
+      (!(edition.lang === "en" && voice === localVoice) &&
+        !voiceNames.some((name) => voice === `${code}-Chirp3-HD-${name}`)) ||
       !Array.isArray(edition.segments) ||
       edition.segments.length < 1 ||
       edition.segments.length > 200 ||
@@ -761,7 +763,7 @@ export class NarrationStore {
         this.pending = false;
       }
     }
-    if (action === "quote" || action === "start") {
+    if (["quote", "start", "local-start"].includes(action)) {
       // Hold the lock across hashing, so another start or publish can't change
       // the published snapshot while the replacement is being planned.
       this.pending = true;
@@ -781,6 +783,9 @@ export class NarrationStore {
             },
             409,
           );
+        const local = plan.voice === localVoice;
+        if (action !== "quote" && local !== (action === "local-start"))
+          return json({ error: "Generation engine mismatch" }, 400);
         const matchingDraft =
           draft?.contentHash === plan.contentHash && draft.voice === plan.voice;
         const ready = matchingDraft
@@ -791,7 +796,7 @@ export class NarrationStore {
           reused: ready?.size ?? plan.reused,
           total: plan.segments.length,
           newCharacters:
-            matchingDraft && draft.importedFrom
+            local || (matchingDraft && draft.importedFrom)
               ? 0
               : ready
                 ? plan.segments.reduce(
@@ -888,7 +893,7 @@ export class NarrationStore {
     if (!draft || draft.version !== data.version)
       return json({ error: "Draft no longer available" }, 409);
     if (
-      ["generate", "publish"].includes(action) &&
+      ["generate", "local-clip", "publish"].includes(action) &&
       matchesEdition(draft, data.edition)
     ) {
       const rules = this.state("pronunciations") ?? [];
@@ -909,7 +914,47 @@ export class NarrationStore {
           409,
         );
     }
+    if (action === "local-clip") {
+      const index = data.index;
+      if (
+        draft.voice !== localVoice ||
+        draft.importedFrom ||
+        !matchesEdition(draft, data.edition)
+      )
+        return json({ error: "Local draft changed. Reload and retry." }, 409);
+      if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= draft.segments.length ||
+        data.segmentHash !== draft.segments[index].hash ||
+        typeof data.mp3 !== "string" ||
+        data.mp3.length > 1000000
+      )
+        return json({ error: "Invalid local clip." }, 400);
+      if (this.hasClip(draft.version, index))
+        return json({ generated: this.count(draft.version) });
+      let duration;
+      try {
+        duration = mp3Duration(data.mp3);
+      } catch {}
+      if (!duration) return json({ error: "Invalid MP3 clip." }, 400);
+      this.atomic(() => {
+        this.sql.exec(
+          "INSERT INTO narration_clips VALUES(?,?,?)",
+          draft.version,
+          index,
+          data.mp3,
+        );
+        draft.durations[index] = duration;
+        if (this.count(draft.version) === draft.segments.length)
+          draft.generatedAt = new Date().toISOString();
+        this.save("draft", draft);
+      });
+      return json({ generated: this.count(draft.version) });
+    }
     if (action === "generate") {
+      if (draft.voice === localVoice)
+        return json({ error: "Use local synthesis for this voice." }, 400);
       if (!generationLimit(this.env))
         return json({ error: "Generation is disabled here." }, 403);
       if (draft.importedFrom)

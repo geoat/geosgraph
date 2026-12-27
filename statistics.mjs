@@ -87,7 +87,9 @@ export async function statsRoute(request, env) {
     const path = url.searchParams.get("path");
     if (!/^\/\d{4}\/[a-z0-9-]+\/(ml|en)$/.test(path || "")) return empty(404);
     const action = url.searchParams.get("action");
-    const bodyLimit = action === "import-clip" ? 1010000 : 100000;
+    const bodyLimit = ["import-clip", "local-clip"].includes(action)
+      ? 1010000
+      : 100000;
     if (request.method === "GET") {
       if (!["manifest", "clip"].includes(action)) return empty(404);
     } else {
@@ -100,15 +102,18 @@ export async function statsRoute(request, env) {
       if (Number(request.headers.get("Content-Length")) > bodyLimit)
         return empty(413);
     }
-    const canGenerate =
+    const canLocal =
       preview &&
-      url.hostname === "develop-geosgraph.arungeothomas-144.workers.dev" &&
-      generationLimit(env) > 0;
+      url.hostname === "develop-geosgraph.arungeothomas-144.workers.dev";
+    const canGenerate = canLocal && generationLimit(env) > 0;
+    if (
+      !canLocal &&
+      ["local-start", "local-clip", "save-pronunciations"].includes(action)
+    )
+      return empty(403);
     if (
       !canGenerate &&
-      ["generate", "start", "test-connection", "save-pronunciations"].includes(
-        action,
-      )
+      ["generate", "start", "test-connection"].includes(action)
     )
       return Response.json(
         { error: "Generate audio on the develop preview and import it here." },
@@ -137,6 +142,8 @@ export async function statsRoute(request, env) {
         "quote",
         "start",
         "generate",
+        "local-start",
+        "local-clip",
         "publish",
         "test-connection",
         "import-start",
@@ -157,6 +164,9 @@ export async function statsRoute(request, env) {
               manifest: input.manifest,
               expectedDraft: input.expectedDraft,
             }
+          : {}),
+        ...(action === "local-clip"
+          ? { mp3: input.mp3, segmentHash: input.segmentHash }
           : {}),
         ...(action === "import-clip"
           ? {

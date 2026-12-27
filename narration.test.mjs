@@ -233,6 +233,8 @@ test("audio mutation requires Google authorization", async () => {
   assert.equal(res.status, 401);
   for (const action of [
     "remove-published",
+    "local-start",
+    "local-clip",
     "preview-manifest",
     "preview-clip",
     "export-manifest",
@@ -533,4 +535,108 @@ test("transfer between isolated environments preserves synchronization without s
     source.db.close();
     target.db.close();
   }
+});
+
+test("Kokoro clips use the draft workflow without Google credentials or usage", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = {
+    exec(q, ...args) {
+      const rows = db.prepare(q).all(...args);
+      return { toArray: () => rows };
+    },
+  };
+  const store = new NarrationStore(
+    sql,
+    { CHIRP_MONTHLY_LIMIT: "0" },
+    async () => {
+      throw Error("Google must never be invoked");
+    },
+  );
+  const edition = {
+    path: "/2026/christmas-netherlands/en",
+    lang: "en",
+    date: "2026-12-24",
+    segments: [
+      { type: "paragraph", text: "Welcome to Delft." },
+      { type: "paragraph", text: "Happy Christmas." },
+    ],
+  };
+  const voice = "en-Kokoro-v1-q8-af_heart";
+  const send = (action, body) =>
+    store.fetch(
+      new Request(
+        `https://internal/narration?action=${action}`,
+        body ? { method: "POST", body: JSON.stringify(body) } : {},
+      ),
+    );
+  const req = { edition, voice };
+  await send("save-pronunciations", {
+    edition,
+    rules: [{ written: "Delft", spoken: "Delft City" }],
+  });
+  const quote = await (await send("quote", req)).json();
+  assert.equal(quote.newCharacters, 0);
+  assert.equal((await send("start", req)).status, 400);
+  const draft = await (await send("local-start", req)).json();
+  assert.equal(draft.segments[0].text, "Welcome to Delft City.");
+  assert.equal(
+    (await send("generate", { edition, version: draft.version, index: 0 }))
+      .status,
+    400,
+  );
+  const mp3 = Buffer.concat([
+    Buffer.from([255, 251, 144, 0]),
+    Buffer.alloc(413),
+  ]).toString("base64");
+  const clip = {
+    edition,
+    version: draft.version,
+    index: 0,
+    segmentHash: draft.segments[0].hash,
+    mp3,
+  };
+  assert.equal(
+    (await send("local-clip", { ...clip, segmentHash: "wrong" })).status,
+    400,
+  );
+  assert.equal((await send("local-clip", clip)).status, 200);
+  assert.equal((await (await send("local-start", req)).json()).generated, 1);
+  assert.equal(
+    (
+      await send("local-clip", {
+        ...clip,
+        index: 1,
+        segmentHash: draft.segments[1].hash,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await send("publish", { edition, version: draft.version })).status,
+    200,
+  );
+  const manifest = await (await send("manifest")).json();
+  assert.equal(manifest.voice, voice);
+  assert.deepEqual(
+    manifest.segments,
+    edition.segments.map((s) => s.text),
+  );
+  assert.equal(
+    (await (await send("export-manifest", { source: "published" })).json())
+      .voice,
+    voice,
+  );
+  await send("save-pronunciations", {
+    edition,
+    rules: [{ written: "Delft", spoken: "Del ft" }],
+  });
+  const changed = await (await send("quote", req)).json();
+  assert.equal(changed.reused, 1);
+  assert.equal(changed.newCharacters, 0);
+  assert.equal(
+    (await send("local-start", { ...req, edition: { ...edition, lang: "ml" } }))
+      .status,
+    400,
+  );
+  db.close();
 });
