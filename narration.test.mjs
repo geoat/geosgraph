@@ -158,6 +158,18 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     200,
   );
   assert.equal((await (await route("manifest")).json()).version, next.version);
+  assert.equal(
+    (await route("clip", null, `&version=${version}&index=0`)).status,
+    200,
+  );
+  const expiry = store.state("retired")[0].expires;
+  assert.ok(expiry > Date.now() + 86300000);
+  await store.cleanup(expiry - 1);
+  assert.equal(
+    (await route("clip", null, `&version=${version}&index=0`)).status,
+    200,
+  );
+  await store.cleanup(expiry);
   assert.deepEqual(
     db
       .prepare("SELECT DISTINCT version FROM narration_clips")
@@ -315,6 +327,22 @@ test("transfer between isolated environments preserves synchronization without s
       },
       { GOOGLE_TTS_SERVICE_ACCOUNT: "test" },
       generate,
+      {
+        transactionSync(fn) {
+          db.exec("BEGIN");
+          try {
+            const result = fn();
+            db.exec("COMMIT");
+            return result;
+          } catch (error) {
+            db.exec("ROLLBACK");
+            throw error;
+          }
+        },
+        async setAlarm(time) {
+          assert.ok(time > Date.now());
+        },
+      },
     );
     const route = (action, body, extra = "") =>
       store.fetch(
@@ -388,7 +416,12 @@ test("transfer between isolated environments preserves synchronization without s
       ).version,
       version,
     );
-    const start = { manifest, edition, expectedDraft: null };
+    const oldRules = [{ written: "Heading", spoken: "Title" }];
+    await target.route("save-pronunciations", { edition, rules: oldRules });
+    const oldDraft = await (
+      await target.route("start", { edition, voice })
+    ).json();
+    const start = { manifest, edition, expectedDraft: oldDraft.version };
     assert.equal(
       (
         await target.route("import-start", {
@@ -423,6 +456,9 @@ test("transfer between isolated environments preserves synchronization without s
       });
     assert.equal((await upload(0, { sha256: "0".repeat(64) })).status, 400);
     assert.equal((await upload(0, clips[1])).status, 400);
+    const unchanged = await (await target.route("status", {})).json();
+    assert.equal(unchanged.draft.version, oldDraft.version);
+    assert.deepEqual(unchanged.rules, oldRules);
     assert.equal((await upload(0)).status, 200);
     assert.equal((await upload(0)).status, 200);
     assert.equal(
@@ -447,7 +483,18 @@ test("transfer between isolated environments preserves synchronization without s
     const resumed = await (await target.route("import-start", start)).json();
     assert.equal(resumed.version, imported.version);
     assert.equal(resumed.generated, 1);
+    target.db.exec(
+      "CREATE TRIGGER fail_swap BEFORE DELETE ON narration_state WHEN OLD.id='incoming' BEGIN SELECT RAISE(ABORT,'simulated storage failure'); END",
+    );
+    await assert.rejects(upload(1), /simulated storage failure/);
+    const rolledBack = await (await target.route("status", {})).json();
+    assert.equal(rolledBack.draft.version, oldDraft.version);
+    assert.deepEqual(rolledBack.rules, oldRules);
+    target.db.exec("DROP TRIGGER fail_swap");
     assert.equal((await upload(1)).status, 200);
+    const complete = await (await target.route("status", {})).json();
+    assert.equal(complete.draft.version, imported.version);
+    assert.deepEqual(complete.rules, []);
     const previousUsage = synthCalls;
     assert.equal(
       (await target.route("publish", { edition, version: imported.version }))

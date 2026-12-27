@@ -1,5 +1,9 @@
 import { importPKCS8, SignJWT } from "jose";
-import { meteredSynthesis, usageRequest } from "./audio-usage.mjs";
+import {
+  generationLimit,
+  meteredSynthesis,
+  usageRequest,
+} from "./audio-usage.mjs";
 import { pronunciationPlan } from "./pronunciation.mjs";
 
 export const articlePath = "/2026/christmas-netherlands/ml";
@@ -237,6 +241,10 @@ async function synthesize(env, text, voice) {
   } catch (error) {
     // Only our own fixed diagnostic code is exposed. Never forward provider
     // response bodies, stack traces, service-account IDs or credential data.
+    if (error?.message === "Generation limit reached")
+      throw failure(
+        "Monthly generation limit reached. No synthesis request was sent.",
+      );
     if (error?.message === "Could not record usage")
       throw failure(
         "Cloudflare usage recording failed before synthesis. No request was sent to Google.",
@@ -277,7 +285,8 @@ function matchesEdition(draft, edition) {
 
 // A separate Durable Object instance holds narration, away from the counts.
 export class NarrationStore {
-  constructor(sql, env, generate = synthesize) {
+  constructor(sql, env, generate = synthesize, storage) {
+    this.storage = storage;
     this.sql = sql;
     this.env = env;
     this.generate = generate;
@@ -288,6 +297,25 @@ export class NarrationStore {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS narration_clips(version TEXT, idx INTEGER, mp3 TEXT NOT NULL, PRIMARY KEY(version,idx))",
     );
+  }
+  atomic(fn) {
+    return this.storage ? this.storage.transactionSync(fn) : fn();
+  }
+  // Old URLs stay valid for active listeners. Only the current manifest is listed.
+  async cleanup(now = Date.now()) {
+    const retired = this.state("retired") ?? [];
+    const keep = retired.filter((r) => r.expires > now);
+    this.atomic(() => {
+      for (const row of retired)
+        if (row.expires <= now)
+          this.sql.exec(
+            "DELETE FROM narration_clips WHERE version=?",
+            row.version,
+          );
+      this.save("retired", keep);
+    });
+    if (keep.length)
+      await this.storage?.setAlarm(Math.min(...keep.map((r) => r.expires)));
   }
   state(id) {
     const row = this.sql
@@ -431,6 +459,14 @@ export class NarrationStore {
       reused: reusable.filter(Boolean).length,
     };
   }
+  importBaseline(draft, published) {
+    return JSON.stringify([
+      draft?.version ?? null,
+      draft?.durations ?? [],
+      published?.version ?? null,
+      this.state("pronunciations") ?? [],
+    ]);
+  }
   async fetch(request) {
     const url = new URL(request.url);
     const action = url.searchParams.get("action");
@@ -441,19 +477,18 @@ export class NarrationStore {
     if (request.method === "GET") {
       if (action === "manifest")
         return published ? json(published) : json({ available: false }, 404);
-      if (
-        action === "clip" &&
-        published &&
-        url.searchParams.get("version") === published.version
-      ) {
+      if (action === "clip" && published) {
+        const version = url.searchParams.get("version");
         const index = Number(url.searchParams.get("index"));
-        if (
-          !Number.isInteger(index) ||
-          index < 0 ||
-          index >= published.segments.length
-        )
+        if (!Number.isInteger(index) || index < 0)
           return json({ error: "Invalid clip" }, 404);
-        return this.audioResponse(published.version, index, false);
+        if (
+          version === published.version ||
+          (this.state("retired") ?? []).some(
+            (r) => r.version === version && r.expires > Date.now(),
+          )
+        )
+          return this.audioResponse(version, index, false);
       }
       return json({ error: "Not found" }, 404);
     }
@@ -483,7 +518,9 @@ export class NarrationStore {
     if (action === "status")
       return json({
         rules: this.state("pronunciations") ?? [],
-        configured: !!this.env?.GOOGLE_TTS_SERVICE_ACCOUNT,
+        configured:
+          generationLimit(this.env) > 0 &&
+          !!this.env?.GOOGLE_TTS_SERVICE_ACCOUNT,
         published: !!published,
         publishedInfo: published
           ? {
@@ -501,6 +538,7 @@ export class NarrationStore {
         return json({ error: "Complete the draft before previewing it." }, 409);
       return json({
         version: draft.version,
+        durations: draft.durations,
         segments: draft.segments.map((s) => s.source),
       });
     }
@@ -610,14 +648,14 @@ export class NarrationStore {
             },
             409,
           );
+        const staged = this.state("incoming");
         if (
           draft?.importedFrom === manifest.version &&
           draft.contentHash === plan.contentHash &&
-          draft.voice === plan.voice
-        ) {
-          this.save("pronunciations", plan.rules);
+          draft.voice === plan.voice &&
+          this.count(draft.version) === draft.segments.length
+        )
           return json(this.draftStatus(draft));
-        }
         if ((draft?.version ?? null) !== data.expectedDraft)
           return json(
             { error: "The current draft changed. Reload before replacing it." },
@@ -633,23 +671,33 @@ export class NarrationStore {
           durations: plan.segments.map(() => null),
           reused: 0,
         };
-        this.save("pronunciations", plan.rules);
-        this.save("draft", next);
-        if (draft && draft.version !== published?.version)
-          this.sql.exec(
-            "DELETE FROM narration_clips WHERE version=?",
-            draft.version,
-          );
+        const baseline = this.importBaseline(draft, published);
+        if (
+          staged?.importedFrom === manifest.version &&
+          staged.contentHash === plan.contentHash &&
+          staged.voice === plan.voice &&
+          staged.baseline === baseline
+        )
+          return json(this.draftStatus(staged));
+        this.atomic(() => {
+          this.save("incoming", { ...next, baseline });
+          if (staged)
+            this.sql.exec(
+              "DELETE FROM narration_clips WHERE version=?",
+              staged.version,
+            );
+        });
         return json(this.draftStatus(next));
       } finally {
         this.pending = false;
       }
     }
     if (action === "import-clip") {
+      const incoming = this.state("incoming");
       if (
-        !draft?.importedFrom ||
-        draft.version !== data.version ||
-        !matchesEdition(draft, data.edition)
+        !incoming?.importedFrom ||
+        incoming.version !== data.version ||
+        !matchesEdition(incoming, data.edition)
       )
         return json(
           { error: "Imported draft changed. Select the same package again." },
@@ -658,7 +706,7 @@ export class NarrationStore {
       if (
         !Number.isInteger(data.index) ||
         data.index < 0 ||
-        data.index >= draft.segments.length ||
+        data.index >= incoming.segments.length ||
         typeof data.mp3 !== "string" ||
         data.mp3.length > 1000000 ||
         !/^[a-f0-9]{64}$/.test(data.sha256 ?? "")
@@ -670,7 +718,7 @@ export class NarrationStore {
         try {
           if (
             (await hash(
-              JSON.stringify([draft.importedFrom, data.index, data.mp3]),
+              JSON.stringify([incoming.importedFrom, data.index, data.mp3]),
             )) !== data.sha256
           )
             throw Error();
@@ -679,22 +727,41 @@ export class NarrationStore {
         } catch {
           return json({ error: "Invalid or damaged MP3 clip." }, 400);
         }
-        const previous = this.clip(draft.version, data.index);
+        const previous = this.clip(incoming.version, data.index);
         if (previous && previous !== data.mp3)
           return json(
             { error: "Clip differs from the previously imported package." },
             409,
           );
-        if (!previous)
-          this.sql.exec(
-            "INSERT INTO narration_clips VALUES(?,?,?)",
-            draft.version,
-            data.index,
-            data.mp3,
+        if (incoming.baseline !== this.importBaseline(draft, published))
+          return json(
+            {
+              error: "Draft or rules changed during import. Reload and retry.",
+            },
+            409,
           );
-        draft.durations[data.index] = duration;
-        this.save("draft", draft);
-        return json(this.draftStatus(draft));
+        this.atomic(() => {
+          if (!previous)
+            this.sql.exec(
+              "INSERT INTO narration_clips VALUES(?,?,?)",
+              incoming.version,
+              data.index,
+              data.mp3,
+            );
+          incoming.durations[data.index] = duration;
+          if (this.count(incoming.version) === incoming.segments.length) {
+            const { baseline, ...complete } = incoming;
+            this.save("draft", complete);
+            this.save("pronunciations", complete.rules);
+            this.sql.exec("DELETE FROM narration_state WHERE id='incoming'");
+            if (draft && draft.version !== published?.version)
+              this.sql.exec(
+                "DELETE FROM narration_clips WHERE version=?",
+                draft.version,
+              );
+          } else this.save("incoming", incoming);
+        });
+        return json(this.draftStatus(incoming));
       } finally {
         this.pending = false;
       }
@@ -754,6 +821,14 @@ export class NarrationStore {
                 }
               : quote,
           );
+        if (!generationLimit(this.env) && quote.newCharacters > 0)
+          return json(
+            {
+              error:
+                "Generation is disabled here. Import a recording from develop.",
+            },
+            403,
+          );
         if (!this.env?.GOOGLE_TTS_SERVICE_ACCOUNT && quote.newCharacters > 0)
           return json(
             {
@@ -762,6 +837,19 @@ export class NarrationStore {
             },
             503,
           );
+        if (quote.newCharacters > 0 && this.env?.READS) {
+          const balance = await usageRequest(this.env);
+          if (!balance.ok)
+            return json(
+              { error: "Unable to confirm generation allowance." },
+              503,
+            );
+          if (quote.newCharacters > (await balance.json()).available)
+            return json(
+              { error: "This draft exceeds the monthly generation limit." },
+              429,
+            );
+        }
         if (matchingDraft && draft.importedFrom)
           return json(
             {
@@ -827,6 +915,8 @@ export class NarrationStore {
         );
     }
     if (action === "generate") {
+      if (!generationLimit(this.env))
+        return json({ error: "Generation is disabled here." }, 403);
       if (draft.importedFrom)
         return json(
           {
@@ -894,32 +984,46 @@ export class NarrationStore {
           409,
         );
       const durations = draft.durations ?? draft.segments.map(() => null);
-      this.save("published-rules", draft.rules ?? []);
-      this.save("published", {
-        version: draft.version,
-        path: draft.path,
-        language: draft.language,
-        articleDate: draft.articleDate,
-        voice: draft.voice,
-        generatedAt:
-          draft.generatedAt ?? draft.startedAt ?? new Date().toISOString(),
-        publishedAt: new Date().toISOString(),
-        ...(draft.importedFrom ? { importedFrom: draft.importedFrom } : {}),
-        durations,
-        durationSeconds: durations.every((d) => d !== null)
-          ? Math.round(durations.reduce((sum, d) => sum + d, 0))
-          : null,
-        contentHash: draft.contentHash,
-        hashes: draft.segments.every((s) => s.hash)
-          ? draft.segments.map((s) => s.hash)
-          : null,
-        segments: draft.segments.map((s) => s.source),
+      const retired = this.state("retired") ?? [];
+      if (published) {
+        retired.push({
+          version: published.version,
+          expires: Date.now() + 86400000,
+        });
+        this.pending = true;
+        try {
+          await this.storage?.setAlarm(
+            Math.min(...retired.map((r) => r.expires)),
+          );
+        } finally {
+          this.pending = false;
+        }
+      }
+      this.atomic(() => {
+        this.save("retired", retired);
+        this.save("published-rules", draft.rules ?? []);
+        this.save("published", {
+          version: draft.version,
+          path: draft.path,
+          language: draft.language,
+          articleDate: draft.articleDate,
+          voice: draft.voice,
+          generatedAt:
+            draft.generatedAt ?? draft.startedAt ?? new Date().toISOString(),
+          publishedAt: new Date().toISOString(),
+          ...(draft.importedFrom ? { importedFrom: draft.importedFrom } : {}),
+          durations,
+          durationSeconds: durations.every((d) => d !== null)
+            ? Math.round(durations.reduce((sum, d) => sum + d, 0))
+            : null,
+          contentHash: draft.contentHash,
+          hashes: draft.segments.every((s) => s.hash)
+            ? draft.segments.map((s) => s.hash)
+            : null,
+          segments: draft.segments.map((s) => s.source),
+        });
+        this.sql.exec("DELETE FROM narration_state WHERE id='draft'");
       });
-      this.sql.exec(
-        "DELETE FROM narration_clips WHERE version<>?",
-        draft.version,
-      );
-      this.sql.exec("DELETE FROM narration_state WHERE id='draft'");
       return json({ published: true });
     }
     return json({ error: "Unknown action" }, 400);

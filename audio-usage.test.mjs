@@ -12,6 +12,7 @@ test("Chirp totals distinguish successful, rejected and ambiguous requests acros
       return { toArray: () => rows };
     },
   };
+  let limit = 900000;
   let now = new Date("2026-12-30T00:00:00Z");
   const env = {
     IS_PREVIEW: "1",
@@ -19,7 +20,8 @@ test("Chirp totals distinguish successful, rejected and ambiguous requests acros
       getByName(name) {
         assert.equal(name, "preview-chirp-usage");
         return {
-          fetch: (url, init) => audioUsage(sql, new Request(url, init), now),
+          fetch: (url, init) =>
+            audioUsage(sql, new Request(url, init), now, limit),
         };
       },
     },
@@ -41,6 +43,19 @@ test("Chirp totals distinguish successful, rejected and ambiguous requests acros
   assert.equal(first.consumed, 4);
   assert.equal(first.pending, 4);
   assert.equal(first.remaining, 999992);
+  assert.equal(first.available, 899992);
+  limit = 8;
+  let sent = false;
+  await assert.rejects(
+    meteredSynthesis(env, "a", async () => {
+      sent = true;
+      return new Response("ok");
+    }),
+    /limit reached/,
+  );
+  assert.equal(sent, false);
+  assert.equal((await summary()).available, 0);
+  limit = 2000000;
   for (let i = 0; i < 2; i++) {
     await usageRequest(env, "begin", { id: "same", characters: 1000000 });
     await usageRequest(env, "confirmed", { id: "same" });

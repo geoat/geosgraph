@@ -7,6 +7,7 @@
   "previews": {
     "vars": {
       "IS_PREVIEW": "1",
+      "CHIRP_MONTHLY_LIMIT": "900000",
       "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
     },
     "durable_objects": {
@@ -19,6 +20,7 @@
     }
   },
   "vars": {
+    "CHIRP_MONTHLY_LIMIT": "0",
     "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
   },
   "durable_objects": {

@@ -31,7 +31,8 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #audio-panel :is(#generate,#resume-gen,#publish-audio,#open-preview):enabled{background:#954121;color:white;border-color:#954121}
 #audio-panel small{margin-top:8px;overflow-wrap:anywhere}
 #audio-panel select{min-width:0;max-width:100%}
-#pronunciations{margin-bottom:20px;overflow-wrap:anywhere}
+#audio-advanced article{border:0;border-top:1px solid #dedcd5;border-radius:0;background:transparent}
+#pronunciations{overflow-wrap:anywhere}
 #pronunciations fieldset{border:0;padding:0;margin:0;min-width:0}
 .pronunciation-row{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:12px;margin:12px 0}
 .pronunciation-row input{min-width:0;width:100%;display:block;padding:10px;border:1px solid #dcd7ca;border-radius:8px;font:16px system-ui}
@@ -133,6 +134,7 @@ ${
 </dl>
 <progress id="usage-meter" aria-label="Monthly allowance used or pending" hidden></progress>
 <small role="status" id="usage-warning"></small>
+<small id="usage-limit"></small>
 <small id="usage-forecast"></small>
 <small>All articles and languages in this ${preview ? "preview" : "environment"}. Other environments, prior usage and other apps may reduce the balance. <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Check Google Cloud Billing</a></small>
 </article>
@@ -150,23 +152,12 @@ ${
 <small id="preview-notice" aria-live="polite"></small>
 <iframe id="preview-frame" title="Synchronized article preview" hidden></iframe>
 </article>
-<article id="pronunciations">
-<h2>Pronunciation overrides</h2>
-<p>Enter a word or phrase exactly as it appears, then spell it the way you want the Google voice to say it. Rules apply to this article and language only. Matches are case-sensitive and use whole words.</p>
-<fieldset id="rule-fields" disabled>
-<div id="pronunciation-list"></div>
-<div class="audio-actions"><button type="button" id="add-pronunciation">Add pronunciation</button><button type="button" id="save-pronunciations" disabled>Save and check matches</button><button type="button" id="undo-pronunciations" hidden>Undo edits</button></div>
-</fieldset>
-<small id="pronunciation-notice" role="status"></small>
-<div id="pronunciation-preview"></div>
-<small>Saving uses no synthesis characters. Generate a draft to hear the changes.</small>
-</article>
 <div class="audio-grid">
 <article>
-<h2>Generate synchronized audio</h2>
-<p>Only changed text needs new audio. Changing the voice regenerates every clip.</p>
+<h2>Narration</h2>
+<p id="generation-hint">Only changed text needs new audio. Changing the voice regenerates every clip.</p>
 <label>Google voice<select id="cloud-voice" disabled></select></label>
-<div class="audio-actions"><button type="button" id="test-google" disabled>Test Google connection</button></div><small id="connection-result" role="status"></small><small id="published-info"></small>
+<small id="published-info"></small>
 <small id="segment-breakdown"></small>
 <small id="cost-estimate"></small>
 <div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
@@ -189,8 +180,10 @@ ${
 </article>
 </div>
 <details id="audio-advanced">
-<summary>Advanced <span>Transfer narration</span></summary>
+<summary>Advanced <span>Transfer, pronunciation and diagnostics</span></summary>
+
 <div id="audio-transfer">
+<h2>Transfer narration</h2>
 <p>${preview ? 'Download the package here, then import it in the <a href="https://geosgraph.org/admin" target="_blank" rel="noopener noreferrer">production admin</a> once the same article is deployed.' : "Import a preview package as a private draft. Review it before publishing."}</p>
 <label>Export source<select id="export-source"><option value="published" disabled>Published narration</option><option value="draft" disabled>Completed draft</option></select></label>
 <div class="audio-actions"><button type="button" id="export-audio" disabled>Download audio package</button></div>
@@ -201,10 +194,22 @@ ${
 <progress id="transfer-progress" max="1" value="0" style="width:100%" hidden></progress>
 <small id="transfer-notice" role="status">No Google synthesis is used. Reading statistics and quota records are not transferred.</small>
 </div>
+<article id="pronunciations">
+<h2>Pronunciation overrides</h2>
+<p>Enter a word or phrase exactly as it appears, then spell it the way you want the Google voice to say it. Rules apply to this article and language only. Matches are case-sensitive and use whole words.</p>
+<fieldset id="rule-fields" disabled>
+<div id="pronunciation-list"></div>
+<div class="audio-actions"><button type="button" id="add-pronunciation">Add pronunciation</button><button type="button" id="save-pronunciations" disabled>Save and check matches</button><button type="button" id="undo-pronunciations" hidden>Undo edits</button></div>
+</fieldset>
+<small id="pronunciation-notice" role="status"></small>
+<div id="pronunciation-preview"></div>
+<small>Saving uses no synthesis characters. Generate a draft to hear the changes.</small>
+</article>
+<article><h2>Google connection</h2><div class="audio-actions"><button type="button" id="test-google" disabled>Test Google connection</button></div><small id="connection-result" role="status"></small></article>
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=9"></script>
+<script src="/audio-admin.js?v=10"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

@@ -21,7 +21,14 @@ type Preview = {
   credential?: string;
   voiceURI?: string;
 };
-type Manifest = { version: string; segments: string[] };
+type Manifest = { version: string; segments: string[]; durations?: number[] };
+function clock(seconds: number) {
+  return (
+    Math.floor(seconds / 60) +
+    ":" +
+    String(Math.floor(seconds % 60)).padStart(2, "0")
+  );
+}
 const labels = {
   ml: {
     listen: "ലേഖനം കേൾക്കാം",
@@ -57,6 +64,18 @@ export function Listen({
   const [playing, setPlaying] = useState(false);
   const [index, setIndex] = useState(0);
   const [total, setTotal] = useState(0);
+  const offset = useRef(0);
+  const [seconds, setSeconds] = useState(0);
+  const durations = manifest?.durations;
+  const timed =
+    durations?.length === total &&
+    durations.every((d) => Number.isFinite(d) && d > 0);
+  const duration = timed ? durations.reduce((n, d) => n + d, 0) : 0;
+  const elapsed = timed
+    ? durations.slice(0, index).reduce((n, d) => n + d, 0) + seconds
+    : 0;
+  const saveTime = useRef<(() => void) | null>(null);
+  const warm = useRef<HTMLAudioElement | null>(null);
   const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(true);
   const [error, setError] = useState("");
@@ -126,6 +145,9 @@ export function Listen({
   }, [open, lang, preview]);
   useEffect(() => {
     const cleanup = () => {
+      saveTime.current?.();
+      saveTime.current = null;
+      warm.current = null;
       generation.current++;
       active.current = false;
       setPlaying(false);
@@ -182,10 +204,18 @@ export function Listen({
         (!body?.contains(el) || !el.parentElement?.closest("p,li,blockquote")),
     );
     setTotal(segments.current.length);
+    offset.current = 0;
+    setSeconds(0);
     let saved = 0;
     try {
-      if (!preview)
+      if (!preview) {
+        const rate = Number(localStorage.getItem("audio-speed"));
+        if ([0.75, 1, 1.25, 1.5, 2].includes(rate)) {
+          speedRef.current = rate;
+          setSpeed(rate);
+        }
         saved = Number(localStorage.getItem(`audio-position:${path}`)) || 0;
+      }
     } catch {}
     position.current = Math.min(
       Math.max(0, Math.floor(saved)),
@@ -215,9 +245,25 @@ export function Listen({
               text.replace(/\s+/g, " ").trim() ===
               segments.current[i].textContent?.replace(/\s+/g, " ").trim(),
           )
-        )
+        ) {
+          if (!preview)
+            try {
+              const point = JSON.parse(
+                localStorage.getItem(`audio-offset:${path}`) ?? "null",
+              );
+              if (
+                point?.version === value.version &&
+                point.index === position.current &&
+                Number.isFinite(point.seconds) &&
+                point.seconds > 0 &&
+                point.seconds < (value.durations?.[point.index] ?? Infinity)
+              ) {
+                offset.current = point.seconds;
+                setSeconds(point.seconds);
+              }
+            } catch {}
           setManifest(value);
-        else {
+        } else {
           setManifest(null);
           if (preview)
             setError(
@@ -261,6 +307,10 @@ export function Listen({
     } catch {}
   }
   function stop() {
+    saveTime.current?.();
+    saveTime.current = null;
+    if (audio.current) audio.current.ontimeupdate = null;
+    warm.current = null;
     generation.current++;
     active.current = false;
     audio.current?.pause();
@@ -271,14 +321,19 @@ export function Listen({
     }
     setPlaying(false);
   }
-  function playAt(i: number) {
+  function playAt(i: number, at = 0) {
     stop();
+    offset.current = at;
+    setSeconds(at);
     if (i < 0 || i >= segments.current.length) {
       position.current = 0;
       setIndex(0);
       for (const el of segments.current) el.classList.remove("reading-now");
       try {
-        if (!preview) localStorage.removeItem(`audio-position:${path}`);
+        if (!preview) {
+          localStorage.removeItem(`audio-position:${path}`);
+          localStorage.removeItem(`audio-offset:${path}`);
+        }
       } catch {}
       return;
     }
@@ -312,6 +367,32 @@ export function Listen({
       const start = (src: string) => {
         a.src = src;
         a.playbackRate = speedRef.current;
+        if (at > 0) a.currentTime = at;
+        let last = -1;
+        const remember = () => {
+          if (generation.current !== run || a.readyState === 0) return;
+          offset.current = a.currentTime;
+          if (!preview)
+            try {
+              localStorage.setItem(
+                `audio-offset:${path}`,
+                JSON.stringify({
+                  version: manifest.version,
+                  index: i,
+                  seconds: a.currentTime,
+                }),
+              );
+            } catch {}
+        };
+        saveTime.current = remember;
+        a.ontimeupdate = () => {
+          if (generation.current !== run) return;
+          setSeconds(a.currentTime);
+          if (Math.floor(a.currentTime) !== last) {
+            last = Math.floor(a.currentTime);
+            remember();
+          }
+        };
         void a.play().catch(failed);
       };
       if (preview?.mode === "draft") {
@@ -327,7 +408,15 @@ export function Listen({
             start(objectUrl.current);
           })
           .catch(failed);
-      } else start(clipUrl(manifest, i));
+      } else {
+        start(clipUrl(manifest, i));
+        if (i + 1 < manifest.segments.length) {
+          const preload = new Audio();
+          preload.preload = "auto";
+          preload.src = clipUrl(manifest, i + 1);
+          warm.current = preload;
+        }
+      }
     } else if (voice) {
       const u = new SpeechSynthesisUtterance(
         segments.current[i].textContent?.trim() ?? "",
@@ -348,6 +437,7 @@ export function Listen({
       if (preview?.mode === "draft" && !objectUrl.current) {
         stop();
       } else if (manifest && audio.current) {
+        saveTime.current?.();
         audio.current.pause();
         setPlaying(false);
       } else if (utterance.current) {
@@ -372,11 +462,30 @@ export function Listen({
         window.speechSynthesis.resume();
         setPlaying(true);
       }
-    } else playAt(position.current);
+    } else playAt(position.current, offset.current);
   }
-  function jump(i: number) {
-    if (playing) return playAt(i);
+  function seek(target: number) {
+    if (!timed) return;
+    let i = 0;
+    let at = Math.max(0, Math.min(duration - 0.01, target));
+    while (i < durations.length - 1 && at >= durations[i]) {
+      at -= durations[i];
+      i++;
+    }
+    jump(i, at);
+  }
+  function jump(i: number, at = 0) {
+    if (playing) return playAt(i, at);
     stop();
+    offset.current = at;
+    setSeconds(at);
+    if (!preview && manifest)
+      try {
+        localStorage.setItem(
+          `audio-offset:${path}`,
+          JSON.stringify({ version: manifest.version, index: i, seconds: at }),
+        );
+      } catch {}
     position.current = i;
     setIndex(i);
     mark(i);
@@ -441,7 +550,13 @@ export function Listen({
         >
           <div className="listen-top">
             <span>
-              <Headphones size={18} />
+              {timed ? (
+                <small>
+                  {clock(elapsed)} / {clock(duration)}
+                </small>
+              ) : (
+                <Headphones size={18} />
+              )}
               {loading
                 ? "Loading…"
                 : manifest
@@ -490,6 +605,10 @@ export function Listen({
                         const value = Number(e.target.value);
                         speedRef.current = value;
                         setSpeed(value);
+                        if (!preview)
+                          try {
+                            localStorage.setItem("audio-speed", String(value));
+                          } catch {}
                         if (audio.current) audio.current.playbackRate = value;
                         if (playing && !manifest) playAt(index);
                       }}
@@ -503,17 +622,48 @@ export function Listen({
                   </label>
                 </div>
                 <div className="listen-progress">
-                  <input
-                    aria-label="Narration paragraph"
-                    type="range"
-                    min={0}
-                    max={Math.max(0, total - 1)}
-                    value={index}
-                    onChange={(e) => jump(Number(e.target.value))}
-                  />
-                  <small>
-                    {index + 1} / {total}
-                  </small>
+                  {timed ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Back 10 seconds"
+                        onClick={() => seek(elapsed - 10)}
+                      >
+                        −10
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        step={0.1}
+                        max={duration}
+                        value={Math.min(duration, elapsed)}
+                        aria-label="Narration time"
+                        aria-valuetext={clock(elapsed)}
+                        onChange={(e) => seek(Number(e.target.value))}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Forward 10 seconds"
+                        onClick={() => seek(elapsed + 10)}
+                      >
+                        +10
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        aria-label="Narration paragraph"
+                        type="range"
+                        min={0}
+                        max={Math.max(0, total - 1)}
+                        value={index}
+                        onChange={(e) => jump(Number(e.target.value))}
+                      />
+                      <small>
+                        {index + 1} / {total}
+                      </small>
+                    </>
+                  )}{" "}
                 </div>
                 <label className="listen-follow">
                   <input

@@ -326,11 +326,11 @@ dialog a {
   padding: 13px 0;
 }
 dialog button:not([aria-label]),
-input {
+dialog input {
   border-radius: 8px;
   padding: 9px 16px;
 }
-input {
+dialog input {
   width: 100%;
   font-size: 16px;
   border: 1px solid var(--line);
@@ -695,7 +695,18 @@ body:has(.viewer[open]) {
 .listen-progress small {
   white-space: nowrap;
 }
+.listen-follow input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.listen-top small {
+  font-variant-numeric: tabular-nums;
+}
 .listen-follow {
+  width: fit-content;
+  min-height: 32px;
   font-size: 13px;
   margin-top: 8px;
 }

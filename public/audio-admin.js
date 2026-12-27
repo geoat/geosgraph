@@ -34,6 +34,7 @@ window.setupAudioAdmin = (credential) => {
   let savedRules = [];
   function editRules() {
     dirty = true;
+    $("#audio-advanced").open = true;
     rulePreview.replaceChildren();
     ruleNotice.textContent = "Save changes to update the generation estimate.";
     updateGeneration();
@@ -231,22 +232,25 @@ window.setupAudioAdmin = (credential) => {
       )
         return;
       transferNotice.textContent = "Checking article compatibility…";
-      draft = await api("import-start", {
+      const incoming = await api("import-start", {
         manifest,
         expectedDraft: draft?.version ?? null,
       });
-      cloudVoice.value = draft.voice;
+      cloudVoice.value = incoming.voice;
       hidePreview();
       transferProgress.max = clips.length;
+      const ready = new Set(incoming.readyIndices ?? []);
+      transferProgress.value = ready.size;
       for (let index = 0; index < clips.length; index++) {
+        if (ready.has(index)) continue;
         transferNotice.textContent = `Importing clip ${index + 1} of ${clips.length}…`;
-        draft = await api("import-clip", {
-          version: draft.version,
+        await api("import-clip", {
+          version: incoming.version,
           index,
           mp3: clips[index].mp3,
           sha256: clips[index].sha256,
         });
-        transferProgress.value = index + 1;
+        transferProgress.value++;
       }
       await loadStatus();
       transferNotice.textContent =
@@ -328,6 +332,13 @@ window.setupAudioAdmin = (credential) => {
     const node = $("#usage-forecast");
     node.textContent = "";
     if (!usage || !quote || running || loading || dirty) return;
+    if (usage.limit === 0) return;
+    if (quote.newCharacters > usage.available) {
+      node.textContent =
+        "This draft exceeds the monthly generation limit. Reduce the draft or wait for the next UTC month.";
+      node.style.color = "#954121";
+      return;
+    }
     const after = usage.remaining - quote.newCharacters;
     node.textContent =
       after >= 0
@@ -348,6 +359,12 @@ window.setupAudioAdmin = (credential) => {
       )
         throw Error();
       usage = result;
+      $("#usage-limit").textContent =
+        result.limit === 0
+          ? "Generation disabled here. Use Advanced to import a recording."
+          : Number.isSafeInteger(result.limit)
+            ? `Generation limit: ${count(result.available)} of ${count(result.limit)} characters available this UTC month.`
+            : "";
       const date = new Date(result.updated);
       const month = date.toLocaleDateString("en-GB", {
         month: "long",
@@ -381,6 +398,7 @@ window.setupAudioAdmin = (credential) => {
     } catch {
       if (serial !== usageSerial) return;
       usage = null;
+      $("#usage-limit").textContent = "";
       $("#usage-meter").hidden = true;
       for (const key of ["consumed", "remaining", "allowance"])
         $(`#${key}`).textContent = "—";
@@ -390,7 +408,7 @@ window.setupAudioAdmin = (credential) => {
     } finally {
       if (serial === usageSerial) {
         $("#refresh-usage").disabled = false;
-        forecast();
+        updateGeneration();
       }
     }
   }
@@ -420,7 +438,20 @@ window.setupAudioAdmin = (credential) => {
     }
   };
   function updateGeneration() {
-    testGoogle.disabled = loading || running || testing || !loaded;
+    const overLimit =
+      !!usage && !!quote && quote.newCharacters > usage.available;
+    const locked = usage?.limit === 0;
+    $("#generation-hint").textContent = locked
+      ? "Import a package under Advanced, then preview and publish the draft here."
+      : "Only changed text needs new audio. Changing the voice regenerates every clip.";
+    $("#pronunciations").hidden = locked;
+    testGoogle.closest("article").hidden = locked;
+    $("#audio-advanced summary span").textContent = locked
+      ? "Transfer narration"
+      : "Transfer, pronunciation and diagnostics";
+    $("#usage dl").hidden = locked;
+    $("#usage-meter").hidden = locked || !usage;
+    testGoogle.disabled = locked || loading || running || testing || !loaded;
     updateTransfer();
     $("#rule-fields").disabled = running || testing || loading || !loaded;
     $("#save-pronunciations").disabled = !dirty;
@@ -440,6 +471,7 @@ window.setupAudioAdmin = (credential) => {
           : quoteFailed
             ? "Estimate unavailable. Reload to try again."
             : "Checking which clips can be reused…";
+    if (locked && !draft) $("#cost-estimate").textContent = "";
     const matches =
       !!draft &&
       draft.voice === cloudVoice.value &&
@@ -450,7 +482,7 @@ window.setupAudioAdmin = (credential) => {
     publish.textContent = published
       ? "Replace published audio"
       : "Publish audio";
-    gen.hidden = matches;
+    gen.hidden = matches || locked;
     previewSource.options[1].disabled = running || !complete;
     previewSource.options[2].disabled = !published;
     if (previewSource.selectedOptions[0].disabled) {
@@ -459,8 +491,10 @@ window.setupAudioAdmin = (credential) => {
     }
     openPreview.disabled = !loaded || loading;
     story.disabled = dirty || testing || loading || running || !catalog.length;
-    cloudVoice.disabled = dirty || testing || loading || running || !loaded;
+    cloudVoice.disabled =
+      locked || dirty || testing || loading || running || !loaded;
     gen.disabled =
+      overLimit ||
       dirty ||
       !loaded ||
       loading ||
@@ -469,8 +503,9 @@ window.setupAudioAdmin = (credential) => {
       !quote ||
       quote.unchanged ||
       (!configured && quote.newCharacters > 0);
-    resume.hidden = !matches || complete || !!draft?.importedFrom;
-    resume.disabled = dirty || testing || running || loading || !configured;
+    resume.hidden = locked || !matches || complete || !!draft?.importedFrom;
+    resume.disabled =
+      overLimit || dirty || testing || running || loading || !configured;
     publish.hidden = !complete;
     publish.disabled = dirty || testing || running || loading || !complete;
     progress.hidden = !matches;
@@ -504,9 +539,12 @@ window.setupAudioAdmin = (credential) => {
       else if (quote.unchanged)
         cloudNotice.textContent = "Published audio is up to date.";
       else
-        cloudNotice.textContent = configured
-          ? "Ready to generate a draft."
-          : "Cloud generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret.";
+        cloudNotice.textContent =
+          usage?.limit === 0
+            ? ""
+            : configured
+              ? "Ready to generate a draft."
+              : "Cloud generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret.";
     } catch (e) {
       if (id === quoteRequest) {
         quoteFailed = true;
@@ -534,6 +572,7 @@ window.setupAudioAdmin = (credential) => {
       if (Array.from(cloudVoice.options).some((o) => o.value === preferred))
         cloudVoice.value = preferred;
       await Promise.all([loadQuote(), refreshUsage()]);
+      if (usage?.limit === 0 && !draft) cloudNotice.textContent = "";
     } catch {
       quoteFailed = true;
       await refreshUsage();
@@ -612,7 +651,7 @@ window.setupAudioAdmin = (credential) => {
     if (
       !confirm(
         published
-          ? "Replace the published narration? The previous audio will be removed."
+          ? "Replace the published narration? Existing listeners can finish the previous recording for 24 hours."
           : "Publish this narration for readers?",
       )
     )

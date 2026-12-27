@@ -111,10 +111,30 @@ test("spoken input controls quote, draft reuse, publication and transfer while d
   const manifest = await route("export-manifest", { source: "published" });
   assert.deepEqual(manifest.rules, rules);
   const target = instance();
-  assert.equal(
-    (await target("import-start", { manifest, expectedDraft: null })).status,
-    200,
-  );
+  const staged = await target("import-start", {
+    manifest,
+    expectedDraft: null,
+  });
+  assert.equal(staged.status, 200);
+  assert.deepEqual((await target("status")).rules, []);
+  for (let index = 0; index < 2; index++) {
+    const clip = await route("export-clip", {
+      source: "published",
+      version,
+      index,
+    });
+    assert.equal(
+      (
+        await target("import-clip", {
+          version: staged.version,
+          index,
+          mp3: clip.mp3,
+          sha256: clip.sha256,
+        })
+      ).status,
+      200,
+    );
+  }
   assert.deepEqual((await target("status")).rules, rules);
   await route("save-pronunciations", { rules: [] });
   assert.equal(

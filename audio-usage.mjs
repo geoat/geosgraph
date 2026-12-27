@@ -1,5 +1,9 @@
 // One counter for all editions in this environment, independent of clip retention.
 const allowance = 1_000_000;
+export function generationLimit(env) {
+  const value = Number(env?.CHIRP_MONTHLY_LIMIT ?? 900000);
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
 export function usageRequest(env, action = "summary", input = {}) {
   const name = env.IS_PREVIEW === "1" ? "preview-chirp-usage" : "chirp-usage";
   return env.READS.getByName(name).fetch("https://internal/audio-usage", {
@@ -19,6 +23,7 @@ export async function meteredSynthesis(env, text, send) {
   } catch {
     throw Error("Could not record usage");
   }
+  if (begin.status === 429) throw Error("Generation limit reached");
   if (!begin.ok) throw Error("Could not record usage");
   // A network interruption leaves an unresolved entry. Never assume a refund.
   const response = await send();
@@ -39,7 +44,12 @@ export async function meteredSynthesis(env, text, send) {
   return response;
 }
 
-export async function audioUsage(sql, request, now = new Date()) {
+export async function audioUsage(
+  sql,
+  request,
+  now = new Date(),
+  limit = 900000,
+) {
   const { action, id, characters } = await request.json();
   const timestamp = now.toISOString();
   const month = timestamp.slice(0, 7);
@@ -55,6 +65,13 @@ export async function audioUsage(sql, request, now = new Date()) {
   if (action === "begin") {
     if (!id || !Number.isSafeInteger(characters) || characters < 1)
       return new Response(null, { status: 400 });
+    const [{ used }] = sql
+      .exec(
+        "SELECT COALESCE(SUM(characters),0) AS used FROM chirp_requests WHERE month=? AND state IN ('pending','confirmed')",
+        month,
+      )
+      .toArray();
+    if (used + characters > limit) return new Response(null, { status: 429 });
     sql.exec(
       "INSERT OR IGNORE INTO chirp_requests VALUES(?,?,?,'pending')",
       id,
@@ -88,6 +105,8 @@ export async function audioUsage(sql, request, now = new Date()) {
         started,
         updated: timestamp,
         allowance,
+        limit,
+        available: Math.max(0, limit - consumed - pending),
         consumed,
         pending,
         remaining: Math.max(0, allowance - consumed - pending),

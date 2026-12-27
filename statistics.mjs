@@ -1,6 +1,6 @@
 import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
-import { audioUsage, usageRequest } from "./audio-usage.mjs";
+import { audioUsage, generationLimit, usageRequest } from "./audio-usage.mjs";
 import { NarrationStore, narrationObjectName } from "./narration.mjs";
 
 const productionOrigin = "https://geosgraph.org";
@@ -100,7 +100,28 @@ export async function statsRoute(request, env) {
       if (Number(request.headers.get("Content-Length")) > bodyLimit)
         return empty(413);
     }
-    if (action === "usage") return usageRequest(env);
+    const canGenerate =
+      preview &&
+      url.hostname === "develop-geosgraph.arungeothomas-144.workers.dev" &&
+      generationLimit(env) > 0;
+    if (
+      !canGenerate &&
+      ["generate", "start", "test-connection", "save-pronunciations"].includes(
+        action,
+      )
+    )
+      return Response.json(
+        { error: "Generate audio on the develop preview and import it here." },
+        { status: 403, headers },
+      );
+    if (action === "usage") {
+      const result = await usageRequest(env);
+      if (canGenerate || !result.ok) return result;
+      return Response.json(
+        { ...(await result.json()), limit: 0, available: 0 },
+        { headers },
+      );
+    }
     let body = request.method === "POST" ? await request.text() : undefined;
     if (body && new TextEncoder().encode(body).length > bodyLimit)
       return empty(413);
@@ -228,6 +249,7 @@ export async function statsRoute(request, env) {
 export class ReadCounts {
   constructor(state, env) {
     this.env = env;
+    this.storage = state.storage;
     this.sql = state.storage.sql;
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS totals(day TEXT, path TEXT, views INTEGER, reads INTEGER, finishes INTEGER, PRIMARY KEY(day,path))",
@@ -270,12 +292,28 @@ export class ReadCounts {
       return null;
     }
   }
+  narrationStore() {
+    this.narrations ??= new NarrationStore(
+      this.sql,
+      this.env,
+      undefined,
+      this.storage,
+    );
+    return this.narrations;
+  }
+  async alarm() {
+    await this.narrationStore().cleanup();
+  }
   async fetch(request) {
     if (new URL(request.url).pathname === "/audio-usage")
-      return audioUsage(this.sql, request);
+      return audioUsage(
+        this.sql,
+        request,
+        new Date(),
+        generationLimit(this.env),
+      );
     if (new URL(request.url).pathname === "/narration") {
-      this.narrations ??= new NarrationStore(this.sql, this.env);
-      return this.narrations.fetch(request);
+      return this.narrationStore().fetch(request);
     }
     const current = await this.preference(request.headers.get("X-Preference"));
     if (request.method === "POST") {

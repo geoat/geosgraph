@@ -87,21 +87,24 @@ the browser. English becomes available automatically when its edition exists.
 
 Each article and language has its own SQLite Durable Object, isolated from
 statistics and from other preview environments. The existing first article's
-object key is preserved. One published recording and at most one temporary
-replacement draft are retained. The unique generation ID is an internal cache
+object key is preserved. Each edition has one current publication, one private draft and space for one staged import. The unique generation ID is an internal cache
 key, not a version history. SHA-256 segment hashes and the selected voice
 determine clip reuse, including when paragraphs move. The admin estimate excludes completed draft clips and unchanged published
 clips. Select the draft voice to resume or publish it. A changed article requires
 a fresh draft. During playback readers can select a paragraph or heading to
-jump to it, or use the keyboard-accessible progress slider. On publish, old clips are removed; the previous published
-manifest remains live until a complete matching draft is approved. Metadata
+jump to it, or use the keyboard-accessible progress slider. Publishing switches the manifest atomically. Old clip URLs work for 24 hours
+to let listeners finish. A Durable Object alarm deletes expired clips.
+Recorded narration remembers the clip and time offset on this browser.
+The offset is ignored for a different version. The device voice resumes at the paragraph. Metadata
 includes article date, language, text hash, generation and publication dates,
 voice and duration (when MP3 frame duration is available).
 The current storage uses the already configured Durable Object; no additional
 R2 bucket is required for this initial implementation.
 
-Generation is disabled until a Google Cloud service account JSON is installed
-as GOOGLE_TTS_SERVICE_ACCOUNT in the appropriate Cloudflare environment.
+Only the stable develop preview can generate narration. Set GOOGLE_TTS_SERVICE_ACCOUNT
+only on that preview. Production and other previews can import, review and publish
+without access to Google TTS. If the preview hostname changes, update the allowlist
+in statistics.mjs and the authorized origin in Google Cloud.
 Enable Cloud Text-to-Speech on the Google Cloud project and configure billing.
 Use a dedicated service account with only the permissions required to synthesize
 speech and consume the API. Do not commit credentials or transmit them in chat.
@@ -126,19 +129,24 @@ release the reservation. Ambiguous requests remain reserved for the month.
 Replaying, reusing, publishing and device speech do not consume new characters.
 The estimate starts when tracking begins and excludes other apps and environments.
 Check Google Cloud Billing for account-wide charges. The displayed monthly
-free allowance is a pricing threshold and does not block generation.
+free allowance is a pricing threshold. CHIRP_MONTHLY_LIMIT in wrangler.jsonc
+sets the separate monthly generation cap (900,000 on develop and zero on main).
+Confirmed and pending requests count toward it. The cap applies to this
+installation and does not cover external Google usage.
 
 ### Transfer narration between preview and production
 
-After generating all clips in a preview, sign in to **Admin → Audio → Advanced → Transfer narration**.
+After generating all clips on develop, sign in to **Admin → Audio → Advanced → Transfer narration**.
 Choose **Completed draft** or **Published narration**, then download the audio package
 (`.geosgraph-audio.json`, up to 64 MiB). The package contains only narration metadata,
 clip data and checksums, not Google credentials, usage or reading statistics.
 
 Deploy the matching article and audio functionality to the destination (e.g. main),
 then sign in to that environment's admin and select the same article/language.
-Choose the package and click **Import as private draft**. Existing published audio
-remains live. The server verifies the content hash against the destination's article,
+Choose the package and click **Import as private draft**. The current draft and
+pronunciation settings are replaced together only after all clips validate.
+An interrupted import remains staged until completed or replaced. Existing
+published audio remains live. The server verifies the content hash against the destination's article,
 validates the clip checksums and recalculates durations without calling Google.
 Resume an interrupted import by selecting the same package again.
 Preview the imported draft in the synchronized article player, then click Publish.
@@ -147,7 +155,7 @@ source environment. Replacing an existing draft requires confirmation.
 
 ### Pronunciation overrides
 
-In Admin → Audio, select the article and language, then add a written word
+On develop, select the article and language in Admin → Audio, open Advanced, then add a written word
 or phrase and its spoken spelling. Save and check matches to inspect the
 resulting Google synthesis text before generating a draft. Saving is free.
 Rules use case-sensitive Unicode whole words, with the longest phrase
