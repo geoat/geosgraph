@@ -183,6 +183,31 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   assert.equal((await (await route("manifest")).json()).version, next.version);
   invalidAudio = false;
   assert.equal((await route("generate", job)).status, 200);
+  // Removing the current publication cannot remove a newer one or a private draft.
+  assert.equal((await route("remove-published", { version })).status, 409);
+  assert.equal((await route("manifest")).status, 200);
+  assert.equal(
+    (await route("remove-published", { version: next.version })).status,
+    200,
+  );
+  assert.equal((await route("manifest")).status, 404);
+  assert.equal(
+    (await route("clip", null, `&version=${next.version}&index=0`)).status,
+    404,
+  );
+  assert.equal(
+    (await route("preview-clip", { version: retry.version, index: 0 })).status,
+    200,
+  );
+  assert.equal(store.state("published-rules"), null);
+  assert.equal(store.state("draft").version, retry.version);
+  assert.deepEqual(
+    db
+      .prepare("SELECT DISTINCT version FROM narration_clips")
+      .all()
+      .map((row) => row.version),
+    [retry.version],
+  );
   db.close();
 });
 test("audio mutation requires Google authorization", async () => {
@@ -207,6 +232,7 @@ test("audio mutation requires Google authorization", async () => {
   );
   assert.equal(res.status, 401);
   for (const action of [
+    "remove-published",
     "preview-manifest",
     "preview-clip",
     "export-manifest",

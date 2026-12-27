@@ -92,7 +92,7 @@ key, not a version history. SHA-256 segment hashes and the selected voice
 determine clip reuse, including when paragraphs move. The admin estimate excludes completed draft clips and unchanged published
 clips. Select the draft voice to resume or publish it. A changed article requires
 a fresh draft. During playback readers can select a paragraph or heading to
-jump to it, or use the keyboard-accessible progress slider. Publishing replaces the recording and deletes the previous clips in one transaction.
+jump to it, or use the keyboard-accessible progress slider. The admin can permanently remove the published recording for an edition while keeping its private draft. Publishing replaces the recording and deletes the previous clips in one transaction.
 If playback fails after a replacement, listeners can refresh and start over with the new clips.
 Recorded narration remembers the clip and time offset on this browser.
 The offset is ignored for a different version. Readers see the headphones icon only when published audio matches the selected article, language and text. Device voices are available only in the admin preview. Metadata

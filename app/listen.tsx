@@ -62,6 +62,8 @@ function clock(seconds: number) {
 }
 const labels = {
   ml: {
+    removed: "ഓഡിയോ ഇനി ലഭ്യമല്ല.",
+    refresh: "പേജ് പുതുക്കുക",
     updated: "ഓഡിയോ പുതുക്കിയിട്ടുണ്ട്.",
     restart: "പേജ് പുതുക്കി ആദ്യം മുതൽ കേൾക്കാം",
     listen: "ലേഖനം കേൾക്കാം",
@@ -71,6 +73,8 @@ const labels = {
     local: "ഉപകരണത്തിലെ ശബ്ദം",
   },
   en: {
+    removed: "This recording is no longer available.",
+    refresh: "Refresh page",
     updated: "This recording has been updated.",
     restart: "Refresh and start over",
     listen: "Listen to article",
@@ -112,7 +116,7 @@ export function Listen({
   const warm = useRef<HTMLAudioElement | null>(null);
   const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(true);
-  const [replaced, setReplaced] = useState(false);
+  const [replaced, setReplaced] = useState<"updated" | "removed" | null>(null);
   const [error, setError] = useState("");
   const segments = useRef<HTMLElement[]>([]);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -241,7 +245,7 @@ export function Listen({
     });
   }
   async function show() {
-    setReplaced(false);
+    setReplaced(null);
     setOpen(true);
     setLoading(true);
     setError("");
@@ -367,6 +371,10 @@ export function Listen({
     const check = generation.current;
     try {
       const response = await fetch(manifestUrl, { cache: "no-store" });
+      if (response.status === 404) {
+        if (generation.current === check) setReplaced("removed");
+        return;
+      }
       if (!response.ok) return;
       const latest = await response.json();
       if (
@@ -374,7 +382,7 @@ export function Listen({
         typeof latest?.version === "string" &&
         latest.version !== manifest.version
       )
-        setReplaced(true);
+        setReplaced("updated");
     } catch {}
   }
   function playAt(i: number, at = 0) {
@@ -615,7 +623,7 @@ export function Listen({
           {!loading &&
             (replaced ? (
               <div lang={lang} role="alert">
-                <p>{copy.updated}</p>
+                <p>{replaced === "removed" ? copy.removed : copy.updated}</p>
                 <button
                   className="listen-restart"
                   type="button"
@@ -624,7 +632,7 @@ export function Listen({
                     window.location.reload();
                   }}
                 >
-                  {copy.restart}
+                  {replaced === "removed" ? copy.refresh : copy.restart}
                 </button>
               </div>
             ) : canPlay ? (

@@ -501,6 +501,7 @@ export class NarrationStore {
         published: !!published,
         publishedInfo: published
           ? {
+              version: published.version,
               voice: published.voice,
               generatedAt: published.generatedAt ?? null,
               durationSeconds: published.durationSeconds ?? null,
@@ -577,6 +578,23 @@ export class NarrationStore {
         { error: "Generation is already running. Try again shortly." },
         409,
       );
+    if (action === "remove-published") {
+      if (!published || published.version !== data.version)
+        return json(
+          { error: "Published narration changed. Refresh and try again." },
+          409,
+        );
+      this.atomic(() => {
+        this.sql.exec(
+          "DELETE FROM narration_clips WHERE version=?",
+          published.version,
+        );
+        this.sql.exec(
+          "DELETE FROM narration_state WHERE id IN ('published','published-rules')",
+        );
+      });
+      return json({ published: false });
+    }
     if (action === "save-pronunciations") {
       let result;
       try {

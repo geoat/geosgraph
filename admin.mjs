@@ -29,6 +29,7 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #audio-panel label{display:block}
 #audio-panel button:disabled{opacity:.55;cursor:default}
 #audio-panel :is(#generate,#resume-gen,#publish-audio,#open-preview):enabled{background:#954121;color:white;border-color:#954121}
+#remove-published{color:#a12727;border-color:currentColor}
 #audio-panel small{margin-top:8px;overflow-wrap:anywhere}
 #audio-panel select{min-width:0;max-width:100%}
 #audio-advanced article{border:0;border-top:1px solid #dedcd5;border-radius:0;background:transparent}
@@ -158,6 +159,7 @@ ${
 <p id="generation-hint">Only changed text needs new audio. Changing the voice regenerates every clip.</p>
 <label>Google voice<select id="cloud-voice" disabled></select></label>
 <small id="published-info"></small>
+<div class="audio-actions"><button type="button" id="remove-published" hidden disabled>Remove published audio</button></div>
 <small id="segment-breakdown"></small>
 <small id="cost-estimate"></small>
 <div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
@@ -210,7 +212,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=11"></script>
+<script src="/audio-admin.js?v=12"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

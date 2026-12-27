@@ -21,6 +21,7 @@ window.setupAudioAdmin = (credential) => {
   const gen = $("#generate"),
     resume = $("#resume-gen"),
     publish = $("#publish-audio"),
+    removePublished = $("#remove-published"),
     progress = $("#generation-progress"),
     cloudNotice = $("#cloud-notice");
   const previewFrame = $("#preview-frame");
@@ -131,6 +132,7 @@ window.setupAudioAdmin = (credential) => {
     }
   };
   let published = false;
+  let publishedVersion = null;
   const exportSource = $("#export-source");
   const exportAudio = $("#export-audio");
   const importFile = $("#import-audio-file");
@@ -506,6 +508,9 @@ window.setupAudioAdmin = (credential) => {
     resume.hidden = locked || !matches || complete || !!draft?.importedFrom;
     resume.disabled =
       overLimit || dirty || testing || running || loading || !configured;
+    removePublished.hidden = !published;
+    removePublished.disabled =
+      !publishedVersion || dirty || testing || running || loading || !loaded;
     publish.hidden = !complete;
     publish.disabled = dirty || testing || running || loading || !complete;
     progress.hidden = !matches;
@@ -567,6 +572,7 @@ window.setupAudioAdmin = (credential) => {
       configured = data.configured;
       draft = data.draft;
       published = data.published;
+      publishedVersion = data.publishedInfo?.version ?? null;
       showPublished(data.publishedInfo);
       const preferred = draft?.voice ?? data.publishedInfo?.voice;
       if (Array.from(cloudVoice.options).some((o) => o.value === preferred))
@@ -672,6 +678,32 @@ window.setupAudioAdmin = (credential) => {
       updateGeneration();
     }
   };
+  removePublished.onclick = async () => {
+    if (
+      !publishedVersion ||
+      !confirm(
+        `Permanently remove published audio for ${edition.path} on ${location.hostname}? Readers will lose access. Any private draft will remain. To restore this recording, import a saved package or generate it again.`,
+      )
+    )
+      return;
+    running = true;
+    updateGeneration();
+    try {
+      await api("remove-published", { version: publishedVersion });
+      if (previewSource.value === "published") hidePreview();
+      published = false;
+      publishedVersion = null;
+      showPublished(null);
+      await loadStatus();
+      cloudNotice.textContent = "Published audio removed.";
+    } catch (error) {
+      await loadStatus();
+      cloudNotice.textContent = error.message;
+    } finally {
+      running = false;
+      updateGeneration();
+    }
+  };
   let voices = [];
   let activeSpeech;
   let fileUrl;
@@ -705,6 +737,7 @@ window.setupAudioAdmin = (credential) => {
     draft = null;
     showPublished(null);
     published = false;
+    publishedVersion = null;
     configured = false;
     quote = null;
     loading = true;
