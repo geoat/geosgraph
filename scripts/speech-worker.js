@@ -2,24 +2,96 @@ import { Mp3Encoder } from "@breezystack/lamejs";
 import { env as transformersEnv } from "@huggingface/transformers";
 import { env, KokoroTTS } from "kokoro-js";
 
-const modelID = "onnx-community/Kokoro-82M-v1.0-ONNX";
-const revision = "1939ad2a8e416c0acfeecc08a694d14ef25f2231";
-transformersEnv.remotePathTemplate = `{model}/resolve/${revision}/`;
+import {
+  modelBytes,
+  modelFile,
+  modelID,
+  partBytes,
+  revision,
+} from "./speech-model.mjs";
+
+const modelRoot = new URL("./model/", self.location.href).href;
+transformersEnv.remoteHost = modelRoot;
+transformersEnv.remotePathTemplate = `${revision}/`;
 transformersEnv.allowLocalModels = false;
+// Cache chunks individually to avoid caching a second copy of the large model.
+transformersEnv.useBrowserCache = false;
 env.wasmPaths = new URL("./", self.location.href).href;
-// Serve the pinned npm voice asset alongside the worker.
 const originalFetch = self.fetch.bind(self);
-self.fetch = (input, options) =>
-  originalFetch(
-    typeof input === "string" &&
-      input ===
-        "https://huggingface.co/" +
-          modelID +
-          "/resolve/main/voices/af_heart.bin"
-      ? new URL("af_heart.bin", self.location.href).href
-      : input,
-    options,
+const modelURL = new URL(`${revision}/${modelFile}`, modelRoot).href;
+async function modelPart(index) {
+  const url = `${modelURL}.part-${index}`;
+  const expected = Math.min(partBytes, modelBytes - index * partBytes);
+  const cache = await self.caches
+    ?.open(`geosgraph-kokoro-${revision}`)
+    .catch(() => null);
+  const saved = await cache?.match(url).catch(() => null);
+  if (saved) {
+    const bytes = await saved.arrayBuffer();
+    if (bytes.byteLength === expected) return bytes;
+    await cache.delete(url).catch(() => {});
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await originalFetch(url, {
+        cache: attempt ? "reload" : "default",
+      });
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength !== expected)
+        throw Error("Incomplete model download");
+      await cache?.put(url, new Response(bytes)).catch(() => {});
+      return bytes;
+    } catch (error) {
+      if (attempt === 2)
+        throw Error(
+          `Model download part ${index + 1} failed. ${error.message}`,
+        );
+    }
+  }
+}
+function modelResponse() {
+  let index = 0;
+  return new Response(
+    new ReadableStream({
+      async pull(controller) {
+        try {
+          if (index * partBytes >= modelBytes) {
+            controller.close();
+            return;
+          }
+          const bytes = await modelPart(index++);
+          controller.enqueue(new Uint8Array(bytes));
+        } catch (error) {
+          controller.error(error);
+        }
+      },
+    }),
+    {
+      headers: {
+        "Content-Length": String(modelBytes),
+        "Content-Type": "application/octet-stream",
+      },
+    },
   );
+}
+self.fetch = (input, options) => {
+  const url =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input.url;
+  if (url === modelURL) return Promise.resolve(modelResponse());
+  if (
+    url === `https://huggingface.co/${modelID}/resolve/main/voices/af_heart.bin`
+  )
+    return originalFetch(
+      new URL("af_heart.bin", self.location.href).href,
+      options,
+    );
+  return originalFetch(input, options);
+};
 let model;
 function pieces(text) {
   const chunks = [];
@@ -66,7 +138,8 @@ async function render(text) {
 }
 self.onmessage = async ({ data }) => {
   try {
-    if (!model)
+    if (!model) {
+      self.postMessage({ status: "Preparing local model…" });
       model = await KokoroTTS.from_pretrained(modelID, {
         dtype: "q8",
         device: "wasm",
@@ -75,6 +148,8 @@ self.onmessage = async ({ data }) => {
             self.postMessage({ progress: Math.round(event.progress) });
         },
       });
+    }
+    self.postMessage({ status: "Synthesizing locally…" });
     const buffer = await render(data.text);
     self.postMessage({ buffer }, [buffer]);
   } catch (error) {

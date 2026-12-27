@@ -28,7 +28,7 @@ window.setupAudioAdmin = (credential) => {
   };
   function localClip(text) {
     return new Promise((resolve, reject) => {
-      speechWorker ??= new Worker("/local-speech/worker.js", {
+      speechWorker ??= new Worker("/local-speech/worker.js?v=2", {
         type: "module",
       });
       const fail = (message) => {
@@ -42,6 +42,8 @@ window.setupAudioAdmin = (credential) => {
         if (data.progress !== undefined) {
           $("#model-status").textContent =
             `Downloading model · ${data.progress}%`;
+        } else if (data.status) {
+          $("#model-status").textContent = data.status;
         } else if (data.error) fail(data.error);
         else if (data.buffer) {
           $("#model-status").textContent = "Local model ready";
@@ -488,7 +490,7 @@ window.setupAudioAdmin = (credential) => {
     $("#model-status").hidden = !local || !canLocal;
     if (local && !speechWorker && !running)
       $("#model-status").textContent =
-        "Runs on this device. First use downloads about 92 MB of model data plus runtime.";
+        "Runs on this device. First use downloads about 92 MB of model data plus runtime from geosgraph.";
     pauseLocal.hidden = !local || !running;
     pauseLocal.disabled = pauseRequested;
     $("#generation-hint").textContent = locked
