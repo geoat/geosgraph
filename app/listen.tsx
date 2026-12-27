@@ -29,7 +29,6 @@ const labels = {
     play: "കേൾക്കുക",
     noVoice: "മലയാളം ശബ്ദം ഈ ഉപകരണത്തിൽ ലഭ്യമല്ല.",
     local: "ഉപകരണത്തിലെ ശബ്ദം",
-    recorded: "AI വിവരണം",
   },
   en: {
     listen: "Listen to article",
@@ -37,7 +36,6 @@ const labels = {
     play: "Play narration",
     noVoice: "No matching local voice is available.",
     local: "Device voice",
-    recorded: "AI narration",
   },
 };
 export function Listen({
@@ -449,7 +447,7 @@ export function Listen({
                 : manifest
                   ? preview?.mode === "draft"
                     ? "Private draft"
-                    : copy.recorded
+                    : null
                   : copy.local}
             </span>
             <button type="button" onClick={close} aria-label="Close audio">
