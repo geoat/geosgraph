@@ -162,7 +162,9 @@ ${
 <label>Saved draft clip<select id="regenerate-clip-select"></select></label>
 <small id="regenerate-clip-text" lang="en"></small>
 <small id="regenerate-clip-cost"></small>
-<div class="audio-actions"><button type="button" id="regenerate-clip" disabled>Regenerate selected clip</button></div>
+<div class="audio-actions"><button type="button" id="listen-clip" disabled>Listen to saved clip</button><button type="button" id="regenerate-clip" disabled>Regenerate selected clip</button></div>
+<audio id="saved-clip-player" controls preload="none" aria-label="Saved draft clip" hidden></audio>
+<small id="saved-clip-notice" role="status"></small>
 <small id="regenerate-clip-notice" aria-live="polite"></small>
 </details>
 </article>
@@ -209,7 +211,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=20"></script>
+<script src="/audio-admin.js?v=21"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

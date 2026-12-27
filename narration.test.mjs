@@ -716,8 +716,25 @@ test("single-clip regeneration replaces only validated private audio", async () 
     assert.equal((await save(0, true)).status, local ? 400 : 502);
     assert.equal(store.clip(draft.version, 0), original.toString("base64"));
     assert.deepEqual(store.state("draft").durations, before);
+    // A failed replacement leaves the saved clip available for private playback.
+    const preview = () =>
+      route("preview-clip", { version: draft.version, index: 0 });
+    const saved = await preview();
+    assert.equal(saved.headers.get("Content-Type"), "audio/mpeg");
+    assert.equal(saved.headers.get("Cache-Control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await saved.arrayBuffer()), original);
     generated = replacement.toString("base64");
+    // Ordinary generation is idempotent and skips this already saved clip.
+    assert.equal((await save(0)).status, 200);
+    assert.deepEqual(
+      Buffer.from(await (await preview()).arrayBuffer()),
+      original,
+    );
     assert.equal((await save(0, true)).status, 200);
+    assert.deepEqual(
+      Buffer.from(await (await preview()).arrayBuffer()),
+      replacement,
+    );
     assert.equal(store.count(draft.version), 2);
     assert.equal(store.clip(draft.version, 0), generated);
     assert.equal(store.clip(draft.version, 1), original.toString("base64"));

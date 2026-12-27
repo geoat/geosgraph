@@ -353,6 +353,8 @@ window.setupAudioAdmin = (credential) => {
     $("#preview-notice").textContent = "";
   }
   openPreview.onclick = () => {
+    clearClipPlayback();
+    updateGeneration();
     const url = new URL(story.value, location.origin);
     url.searchParams.set("admin-audio-preview", "1");
     previewFrame.src = url.href;
@@ -518,6 +520,89 @@ window.setupAudioAdmin = (credential) => {
   const regenSelect = $("#regenerate-clip-select");
   const regenButton = $("#regenerate-clip");
   const regenNotice = $("#regenerate-clip-notice");
+  const listenClip = $("#listen-clip");
+  const clipPlayer = $("#saved-clip-player");
+  const clipNotice = $("#saved-clip-notice");
+  let clipRequest = null;
+  let clipUrl = null;
+  let clipKey = null;
+
+  function clearClipPlayback() {
+    clipRequest?.abort();
+    clipRequest = null;
+    clipKey = null;
+    clipPlayer.pause();
+    clipPlayer.removeAttribute("src");
+    clipPlayer.load();
+    clipPlayer.hidden = true;
+    if (clipUrl) URL.revokeObjectURL(clipUrl);
+    clipUrl = null;
+    clipNotice.textContent = "";
+  }
+
+  window.addEventListener("pagehide", clearClipPlayback);
+  regenPanel.addEventListener("toggle", () => {
+    if (!regenPanel.open) {
+      clearClipPlayback();
+      updateGeneration();
+    }
+  });
+
+  listenClip.onclick = async () => {
+    const selected = selectedClip();
+    if (!selected || listenClip.disabled) return;
+    hidePreview();
+    clearClipPlayback();
+    const controller = new AbortController();
+    clipRequest = controller;
+    clipKey = `${draft.version}:${selected.index}`;
+    clipNotice.textContent = "Loading saved audio…";
+    updateGeneration();
+    try {
+      const url = `/api/audio?${new URLSearchParams({ action: "preview-clip", path: story.value })}`;
+      const response = await fetch(url, {
+        method: "POST",
+        cache: "no-store",
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(90000),
+        ]),
+        headers: {
+          Authorization: `Bearer ${credential}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ version: draft.version, index: selected.index }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw Error(
+          result.error ||
+            "Unable to load saved audio. Please sign in again or retry.",
+        );
+      }
+      const blob = await response.blob();
+      if (clipRequest !== controller) return;
+      if (!blob.size || !blob.type.startsWith("audio/"))
+        throw Error("The saved clip is not valid audio.");
+      const playbackUrl = URL.createObjectURL(blob);
+      clipUrl = playbackUrl;
+      clipPlayer.src = playbackUrl;
+      clipPlayer.hidden = false;
+      clipNotice.textContent = `Saved clip ${selected.index + 1}`;
+      // On mobile, the fetch may outlast the initial user gesture.
+      void clipPlayer.play().catch(() => {
+        if (clipUrl === playbackUrl)
+          clipNotice.textContent = `Saved clip ${selected.index + 1} · Press play to listen.`;
+      });
+    } catch (error) {
+      if (clipRequest === controller) clipNotice.textContent = error.message;
+    } finally {
+      if (clipRequest === controller) {
+        clipRequest = null;
+        updateGeneration();
+      }
+    }
+  };
   function selectedClip() {
     const index = Number(regenSelect.value);
     return regenSelect.value !== "" && draft?.readyIndices?.includes(index)
@@ -557,6 +642,14 @@ window.setupAudioAdmin = (credential) => {
         ? "No Google characters · $0.00 synthesis cost"
         : `${count(characters)} Google characters · $${(characters * 0.00003).toFixed(2)} estimated cost before free allowance`;
     regenSelect.disabled = running || loading || testing || dirty;
+    const canListen =
+      available && selected && !running && !loading && !testing && !dirty;
+    if (
+      clipKey &&
+      (!canListen || clipKey !== `${draft.version}:${selected.index}`)
+    )
+      clearClipPlayback();
+    listenClip.disabled = !canListen || !!clipRequest;
     regenButton.disabled =
       !available ||
       !selected ||
@@ -567,6 +660,7 @@ window.setupAudioAdmin = (credential) => {
       (!isLocal() && (!configured || (usage && characters > usage.available)));
   }
   regenSelect.onchange = () => {
+    clearClipPlayback();
     regenNotice.textContent = "";
     updateGeneration();
   };
@@ -778,6 +872,7 @@ window.setupAudioAdmin = (credential) => {
     )
       return;
     hidePreview();
+    clearClipPlayback();
     pauseRequested = false;
     running = true;
     regenerating = true;
@@ -789,14 +884,14 @@ window.setupAudioAdmin = (credential) => {
       draft.generated = result.generated;
       await Promise.all([loadQuote(), refreshUsage()]);
       regenerateFinished(
-        `Clip ${selected.index + 1} regenerated. Open the draft preview to listen.`,
+        `Clip ${selected.index + 1} regenerated. Listen to the saved clip to check it.`,
       );
     } catch (error) {
       await Promise.all([loadQuote(), refreshUsage()]);
       regenerateFinished(
         error.message === "Generation paused."
-          ? "Regeneration paused. The previous clip was kept."
-          : `${error.message} Refresh the draft before retrying if the save was interrupted.`,
+          ? "Regeneration paused. The previous clip was kept. Retry this clip individually."
+          : `${error.message} Retry this clip individually. Bulk generation skips saved clips. Refresh the draft first if the save was interrupted.`,
       );
     } finally {
       regenerating = false;
@@ -936,6 +1031,7 @@ window.setupAudioAdmin = (credential) => {
     transferNotice.textContent =
       "No Google synthesis is used. Reading statistics and quota records are not transferred.";
     hidePreview();
+    clearClipPlayback();
     edition = catalog.find((item) => item.path === story.value);
     if (!edition) return;
     displayRules([]);
@@ -1028,6 +1124,8 @@ window.setupAudioAdmin = (credential) => {
       else void refreshUsage();
     } else {
       hidePreview();
+      clearClipPlayback();
+      updateGeneration();
     }
   }
   tabs.forEach((tab, i) => {
