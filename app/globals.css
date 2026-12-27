@@ -670,6 +670,14 @@ body:has(.viewer[open]) {
   min-width: 40px;
   height: 40px;
 }
+.listen-player .listen-restart {
+  height: auto;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: white;
+}
 .listen-player .listen-play {
   background: var(--accent);
   color: white;

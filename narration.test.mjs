@@ -158,18 +158,6 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     200,
   );
   assert.equal((await (await route("manifest")).json()).version, next.version);
-  assert.equal(
-    (await route("clip", null, `&version=${version}&index=0`)).status,
-    200,
-  );
-  const expiry = store.state("retired")[0].expires;
-  assert.ok(expiry > Date.now() + 86300000);
-  await store.cleanup(expiry - 1);
-  assert.equal(
-    (await route("clip", null, `&version=${version}&index=0`)).status,
-    200,
-  );
-  await store.cleanup(expiry);
   assert.deepEqual(
     db
       .prepare("SELECT DISTINCT version FROM narration_clips")
@@ -338,9 +326,6 @@ test("transfer between isolated environments preserves synchronization without s
             db.exec("ROLLBACK");
             throw error;
           }
-        },
-        async setAlarm(time) {
-          assert.ok(time > Date.now());
         },
       },
     );

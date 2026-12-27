@@ -301,22 +301,6 @@ export class NarrationStore {
   atomic(fn) {
     return this.storage ? this.storage.transactionSync(fn) : fn();
   }
-  // Old URLs stay valid for active listeners. Only the current manifest is listed.
-  async cleanup(now = Date.now()) {
-    const retired = this.state("retired") ?? [];
-    const keep = retired.filter((r) => r.expires > now);
-    this.atomic(() => {
-      for (const row of retired)
-        if (row.expires <= now)
-          this.sql.exec(
-            "DELETE FROM narration_clips WHERE version=?",
-            row.version,
-          );
-      this.save("retired", keep);
-    });
-    if (keep.length)
-      await this.storage?.setAlarm(Math.min(...keep.map((r) => r.expires)));
-  }
   state(id) {
     const row = this.sql
       .exec("SELECT data FROM narration_state WHERE id=?", id)
@@ -346,9 +330,7 @@ export class NarrationStore {
       {
         headers: {
           "Content-Type": "audio/mpeg",
-          "Cache-Control": isDraft
-            ? "private, no-store"
-            : "public,max-age=86400",
+          "Cache-Control": isDraft ? "private, no-store" : "public, no-cache",
           "X-Content-Type-Options": "nosniff",
         },
       },
@@ -482,12 +464,7 @@ export class NarrationStore {
         const index = Number(url.searchParams.get("index"));
         if (!Number.isInteger(index) || index < 0)
           return json({ error: "Invalid clip" }, 404);
-        if (
-          version === published.version ||
-          (this.state("retired") ?? []).some(
-            (r) => r.version === version && r.expires > Date.now(),
-          )
-        )
+        if (version === published.version)
           return this.audioResponse(version, index, false);
       }
       return json({ error: "Not found" }, 404);
@@ -984,23 +961,13 @@ export class NarrationStore {
           409,
         );
       const durations = draft.durations ?? draft.segments.map(() => null);
-      const retired = this.state("retired") ?? [];
-      if (published) {
-        retired.push({
-          version: published.version,
-          expires: Date.now() + 86400000,
-        });
-        this.pending = true;
-        try {
-          await this.storage?.setAlarm(
-            Math.min(...retired.map((r) => r.expires)),
-          );
-        } finally {
-          this.pending = false;
-        }
-      }
       this.atomic(() => {
-        this.save("retired", retired);
+        this.sql.exec(
+          "DELETE FROM narration_clips WHERE version<>? AND version<>?",
+          draft.version,
+          this.state("incoming")?.version ?? draft.version,
+        );
+        this.sql.exec("DELETE FROM narration_state WHERE id='retired'");
         this.save("published-rules", draft.rules ?? []);
         this.save("published", {
           version: draft.version,

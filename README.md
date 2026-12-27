@@ -92,8 +92,8 @@ key, not a version history. SHA-256 segment hashes and the selected voice
 determine clip reuse, including when paragraphs move. The admin estimate excludes completed draft clips and unchanged published
 clips. Select the draft voice to resume or publish it. A changed article requires
 a fresh draft. During playback readers can select a paragraph or heading to
-jump to it, or use the keyboard-accessible progress slider. Publishing switches the manifest atomically. Old clip URLs work for 24 hours
-to let listeners finish. A Durable Object alarm deletes expired clips.
+jump to it, or use the keyboard-accessible progress slider. Publishing replaces the recording and deletes the previous clips in one transaction.
+If playback fails after a replacement, listeners can refresh and start over with the new clips.
 Recorded narration remembers the clip and time offset on this browser.
 The offset is ignored for a different version. The device voice resumes at the paragraph. Metadata
 includes article date, language, text hash, generation and publication dates,

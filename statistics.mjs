@@ -301,9 +301,6 @@ export class ReadCounts {
     );
     return this.narrations;
   }
-  async alarm() {
-    await this.narrationStore().cleanup();
-  }
   async fetch(request) {
     if (new URL(request.url).pathname === "/audio-usage")
       return audioUsage(

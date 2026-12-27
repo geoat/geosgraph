@@ -31,6 +31,8 @@ function clock(seconds: number) {
 }
 const labels = {
   ml: {
+    updated: "ഓഡിയോ പുതുക്കിയിട്ടുണ്ട്.",
+    restart: "പേജ് പുതുക്കി ആദ്യം മുതൽ കേൾക്കാം",
     listen: "ലേഖനം കേൾക്കാം",
     pause: "താൽക്കാലികമായി നിർത്തുക",
     play: "കേൾക്കുക",
@@ -38,6 +40,8 @@ const labels = {
     local: "ഉപകരണത്തിലെ ശബ്ദം",
   },
   en: {
+    updated: "This recording has been updated.",
+    restart: "Refresh and start over",
     listen: "Listen to article",
     pause: "Pause narration",
     play: "Play narration",
@@ -78,6 +82,7 @@ export function Listen({
   const warm = useRef<HTMLAudioElement | null>(null);
   const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(true);
+  const [replaced, setReplaced] = useState(false);
   const [error, setError] = useState("");
   const segments = useRef<HTMLElement[]>([]);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -163,6 +168,7 @@ export function Listen({
       cleanup();
     };
   }, [clearClip]);
+  const manifestUrl = `/api/audio?${new URLSearchParams({ action: "manifest", path })}`;
   const clipUrl = (m: Manifest, i: number) =>
     "/api/audio?" +
     new URLSearchParams({
@@ -183,6 +189,7 @@ export function Listen({
     });
   }
   async function show() {
+    setReplaced(false);
     setOpen(true);
     setLoading(true);
     setError("");
@@ -231,9 +238,7 @@ export function Listen({
       const response =
         preview?.mode === "draft"
           ? await draftRequest("preview-manifest")
-          : await fetch(
-              `/api/audio?${new URLSearchParams({ action: "manifest", path })}`,
-            );
+          : await fetch(manifestUrl, { cache: "no-store" });
       if (generation.current !== run) return;
       if (response.ok) {
         const value: Manifest = await response.json();
@@ -251,7 +256,10 @@ export function Listen({
               const point = JSON.parse(
                 localStorage.getItem(`audio-offset:${path}`) ?? "null",
               );
-              if (
+              if (point?.version && point.version !== value.version) {
+                position.current = 0;
+                setIndex(0);
+              } else if (
                 point?.version === value.version &&
                 point.index === position.current &&
                 Number.isFinite(point.seconds) &&
@@ -321,6 +329,32 @@ export function Listen({
     }
     setPlaying(false);
   }
+  function clearPosition() {
+    if (preview) return;
+    try {
+      localStorage.removeItem(`audio-position:${path}`);
+      localStorage.removeItem(`audio-offset:${path}`);
+    } catch {}
+  }
+  async function playbackFailed(run: number) {
+    if (generation.current !== run || paused.current) return;
+    stop();
+    setError("Playback unavailable. Try again.");
+    if (!manifest || preview) return;
+    // Media errors don't expose HTTP status. Confirm a replacement before offering a reset.
+    const check = generation.current;
+    try {
+      const response = await fetch(manifestUrl, { cache: "no-store" });
+      if (!response.ok) return;
+      const latest = await response.json();
+      if (
+        generation.current === check &&
+        typeof latest?.version === "string" &&
+        latest.version !== manifest.version
+      )
+        setReplaced(true);
+    } catch {}
+  }
   function playAt(i: number, at = 0) {
     stop();
     offset.current = at;
@@ -329,12 +363,7 @@ export function Listen({
       position.current = 0;
       setIndex(0);
       for (const el of segments.current) el.classList.remove("reading-now");
-      try {
-        if (!preview) {
-          localStorage.removeItem(`audio-position:${path}`);
-          localStorage.removeItem(`audio-offset:${path}`);
-        }
-      } catch {}
+      clearPosition();
       return;
     }
     position.current = i;
@@ -353,12 +382,7 @@ export function Listen({
       if (active.current && !paused.current && generation.current === run)
         playAt(i + 1);
     };
-    const failed = () => {
-      if (generation.current === run && !paused.current) {
-        stop();
-        setError("Playback unavailable. Try again.");
-      }
-    };
+    const failed = () => void playbackFailed(run);
     if (manifest) {
       const a = audio.current ?? new Audio();
       audio.current = a;
@@ -453,11 +477,7 @@ export function Listen({
           .then(() => {
             if (run === generation.current && !paused.current) setPlaying(true);
           })
-          .catch(() => {
-            if (run !== generation.current || paused.current) return;
-            stop();
-            setError("Playback unavailable. Try again.");
-          });
+          .catch(() => playbackFailed(run));
       } else {
         window.speechSynthesis.resume();
         setPlaying(true);
@@ -496,6 +516,7 @@ export function Listen({
     setOpen(false);
   }
   const canPlay =
+    !replaced &&
     !loading &&
     !!(manifest || (voice && (!preview || preview.mode === "local")));
   const playSegment = useRef(playAt);
@@ -570,7 +591,21 @@ export function Listen({
             </button>
           </div>
           {!loading &&
-            (canPlay ? (
+            (replaced ? (
+              <div lang={lang} role="alert">
+                <p>{copy.updated}</p>
+                <button
+                  className="listen-restart"
+                  type="button"
+                  onClick={() => {
+                    clearPosition();
+                    window.location.reload();
+                  }}
+                >
+                  {copy.restart}
+                </button>
+              </div>
+            ) : canPlay ? (
               <>
                 <div className="listen-controls">
                   <button
@@ -684,7 +719,7 @@ export function Listen({
                   : copy.noVoice}
               </p>
             ))}
-          {error && <output>{error}</output>}
+          {error && !replaced && <output>{error}</output>}
         </section>
       )}
     </>

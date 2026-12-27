@@ -651,7 +651,7 @@ window.setupAudioAdmin = (credential) => {
     if (
       !confirm(
         published
-          ? "Replace the published narration? Existing listeners can finish the previous recording for 24 hours."
+          ? "Replace the published narration? Listeners may need to refresh and restart."
           : "Publish this narration for readers?",
       )
     )

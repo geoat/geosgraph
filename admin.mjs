@@ -209,7 +209,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=10"></script>
+<script src="/audio-admin.js?v=11"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
