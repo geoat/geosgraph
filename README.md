@@ -130,7 +130,7 @@ free allowance is a pricing threshold and does not block generation.
 
 ### Transfer narration between preview and production
 
-After generating all clips in a preview, sign in to **Admin → Audio → Transfer narration**.
+After generating all clips in a preview, sign in to **Admin → Audio → Advanced → Transfer narration**.
 Choose **Completed draft** or **Published narration**, then download the audio package
 (`.geosgraph-audio.json`, up to 64 MiB). The package contains only narration metadata,
 clip data and checksums, not Google credentials, usage or reading statistics.

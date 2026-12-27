@@ -6,7 +6,7 @@ export function adminPage(id, preview = false) {
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fbfaf6;color:#24271f;font:16px/1.55 system-ui}
 main{max-width:1080px;margin:auto;padding:32px 5%}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dedcd5;padding-bottom:18px}
-a{color:inherit;text-decoration:none;font:bold 29px Georgia;letter-spacing:-1px}
+header a{color:inherit;text-decoration:none;font:bold 29px Georgia;letter-spacing:-1px}
 h1{font:normal clamp(30px,5vw,46px) Georgia;margin:44px 0 12px}
 p{color:#606357}button{background:none;border:1px solid #ccc;border-radius:20px;padding:8px 16px;cursor:pointer}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:26px 0}
@@ -45,7 +45,12 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #usage dd{margin:0;font:600 clamp(19px,3vw,30px) system-ui;font-variant-numeric:tabular-nums}
 #remaining{color:#286357}
 #usage progress{width:100%;height:14px;accent-color:#286357}
-#usage a{font:inherit;letter-spacing:normal;color:#874122;text-decoration:underline}
+#audio-panel a{color:#874122;text-decoration:underline;text-underline-offset:3px}
+#audio-advanced{margin-top:20px;border:1px solid #dedcd5;border-radius:14px;background:white}
+#audio-advanced>summary{padding:16px;line-height:1.5}
+#audio-advanced>summary span{font-size:14px;color:#606357;font-weight:400;margin-left:8px}
+#audio-transfer{padding:0 16px 16px;overflow-wrap:anywhere}
+#audio-transfer p{margin-top:0}
 #usage-warning{color:#954121;font-weight:600}
 @media(max-width:540px){#usage dl{display:block}#usage dl div{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}}
 #stats-status{margin:0 0 16px}
@@ -156,18 +161,6 @@ ${
 <div id="pronunciation-preview"></div>
 <small>Saving uses no synthesis characters. Generate a draft to hear the changes.</small>
 </article>
-<article id="audio-transfer" style="margin:20px 0">
-<h2>Transfer narration</h2>
-<p>${preview ? 'This is a preview environment. Export the audio here, then import it in the <a href="https://geosgraph.org/admin" target="_blank" rel="noopener noreferrer">production admin</a> once the same article is deployed.' : "This is production. Import a narration package from a preview to create a private draft. Review and publish it when ready."}</p>
-<label>Export source<select id="export-source"><option value="published" disabled>Published narration</option><option value="draft" disabled>Completed draft</option></select></label>
-<div class="audio-actions"><button type="button" id="export-audio" disabled>Download audio package</button></div>
-<hr style="border:0;border-top:1px solid #dedcd5;margin:20px 0">
-<label for="import-audio-file">Import audio package</label>
-<input id="import-audio-file" type="file" accept=".json,application/json" style="max-width:100%">
-<div class="audio-actions"><button type="button" id="import-audio" disabled>Import as private draft</button></div>
-<progress id="transfer-progress" max="1" value="0" style="width:100%" hidden></progress>
-<small id="transfer-notice" role="status">No Google synthesis is used. Reading statistics and quota records are not transferred.</small>
-</article>
 <div class="audio-grid">
 <article>
 <h2>Generate synchronized audio</h2>
@@ -195,6 +188,20 @@ ${
 <small id="file-notice" aria-live="polite">This file stays on your device. File playback has no text synchronization.</small>
 </article>
 </div>
+<details id="audio-advanced">
+<summary>Advanced <span>Transfer narration</span></summary>
+<div id="audio-transfer">
+<p>${preview ? 'Download the package here, then import it in the <a href="https://geosgraph.org/admin" target="_blank" rel="noopener noreferrer">production admin</a> once the same article is deployed.' : "Import a preview package as a private draft. Review it before publishing."}</p>
+<label>Export source<select id="export-source"><option value="published" disabled>Published narration</option><option value="draft" disabled>Completed draft</option></select></label>
+<div class="audio-actions"><button type="button" id="export-audio" disabled>Download audio package</button></div>
+<hr style="border:0;border-top:1px solid #dedcd5;margin:20px 0">
+<label for="import-audio-file">Import audio package</label>
+<input id="import-audio-file" type="file" accept=".json,application/json" style="max-width:100%">
+<div class="audio-actions"><button type="button" id="import-audio" disabled>Import as private draft</button></div>
+<progress id="transfer-progress" max="1" value="0" style="width:100%" hidden></progress>
+<small id="transfer-notice" role="status">No Google synthesis is used. Reading statistics and quota records are not transferred.</small>
+</div>
+</details>
 </section>
 </div>
 <script src="/audio-admin.js?v=9"></script>
