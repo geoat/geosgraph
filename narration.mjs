@@ -1,5 +1,6 @@
 import { importPKCS8, SignJWT } from "jose";
 import { meteredSynthesis, usageRequest } from "./audio-usage.mjs";
+import { pronunciationPlan } from "./pronunciation.mjs";
 
 export const articlePath = "/2026/christmas-netherlands/ml";
 const voiceNames = ["Achernar", "Charon", "Kore"];
@@ -360,7 +361,7 @@ export class NarrationStore {
         }
       : null;
   }
-  async plan(data, published) {
+  async plan(data, published, draft = null) {
     const { edition, voice } = data;
     const code = languageCodes[edition?.lang];
     if (
@@ -378,25 +379,43 @@ export class NarrationStore {
       edition.segments.reduce((n, s) => n + s.text.length, 0) > 80000
     )
       return null;
+    const { rules, changed } = pronunciationPlan(edition, data.rules ?? []);
+    const spoken = new Map(changed.map(({ index, text }) => [index, text]));
     const segments = await Promise.all(
       edition.segments.map(async (s, i) => ({
         id: `${s.type}-${i + 1}`,
         type: s.type,
         source: s.text,
-        hash: await hash(s.text),
+        ...(spoken.has(i) ? { text: spoken.get(i) } : {}),
+        hash: await hash(
+          spoken.has(i) ? JSON.stringify([s.text, spoken.get(i)]) : s.text,
+        ),
       })),
     );
     const contentHash = await hash(
       JSON.stringify(segments.map((s) => [s.type, s.hash])),
     );
     const reusable = segments.map((segment) => {
-      if (published?.voice !== voice || !published.hashes) return -1;
-      const idx = published.hashes.indexOf(segment.hash);
-      return idx >= 0 && this.hasClip(published.version, idx) ? idx : -1;
+      for (const source of [draft, published]) {
+        if (source?.voice !== voice) continue;
+        const hashes =
+          source === draft ? draft.segments.map((s) => s.hash) : source.hashes;
+        const index = hashes?.findIndex(
+          (h, i) => h === segment.hash && this.hasClip(source.version, i),
+        );
+        if (index >= 0)
+          return {
+            version: source.version,
+            index,
+            duration: source.durations?.[index] ?? null,
+          };
+      }
+      return null;
     });
     const newCharacters = segments.reduce(
       (n, segment, i) =>
-        n + (reusable[i] < 0 ? Array.from(segment.source).length : 0),
+        n +
+        (!reusable[i] ? Array.from(segment.text ?? segment.source).length : 0),
       0,
     );
     return {
@@ -408,7 +427,8 @@ export class NarrationStore {
       contentHash,
       reusable,
       newCharacters,
-      reused: reusable.filter((i) => i >= 0).length,
+      rules,
+      reused: reusable.filter(Boolean).length,
     };
   }
   async fetch(request) {
@@ -462,6 +482,7 @@ export class NarrationStore {
     const draft = this.state("draft");
     if (action === "status")
       return json({
+        rules: this.state("pronunciations") ?? [],
         configured: !!this.env?.GOOGLE_TTS_SERVICE_ACCOUNT,
         published: !!published,
         publishedInfo: published
@@ -506,6 +527,10 @@ export class NarrationStore {
       if (action === "export-manifest")
         return json({
           format: "geosgraph-narration-v1",
+          rules:
+            source === draft
+              ? (draft.rules ?? [])
+              : (this.state("published-rules") ?? []),
           version: source.version,
           path: source.path,
           language: source.language,
@@ -537,6 +562,16 @@ export class NarrationStore {
         { error: "Generation is already running. Try again shortly." },
         409,
       );
+    if (action === "save-pronunciations") {
+      let result;
+      try {
+        result = pronunciationPlan(data.edition, data.rules);
+      } catch (error) {
+        return json({ error: error.message }, 400);
+      }
+      this.save("pronunciations", result.rules);
+      return json(result);
+    }
     if (action === "import-start") {
       this.pending = true;
       try {
@@ -556,9 +591,13 @@ export class NarrationStore {
             400,
           );
         const plan = await this.plan(
-          { edition: data.edition, voice: manifest.voice },
+          {
+            edition: data.edition,
+            voice: manifest.voice,
+            rules: manifest.rules,
+          },
           null,
-        );
+        ).catch(() => null);
         if (
           !plan ||
           plan.contentHash !== manifest.contentHash ||
@@ -575,8 +614,10 @@ export class NarrationStore {
           draft?.importedFrom === manifest.version &&
           draft.contentHash === plan.contentHash &&
           draft.voice === plan.voice
-        )
+        ) {
+          this.save("pronunciations", plan.rules);
           return json(this.draftStatus(draft));
+        }
         if ((draft?.version ?? null) !== data.expectedDraft)
           return json(
             { error: "The current draft changed. Reload before replacing it." },
@@ -592,6 +633,7 @@ export class NarrationStore {
           durations: plan.segments.map(() => null),
           reused: 0,
         };
+        this.save("pronunciations", plan.rules);
         this.save("draft", next);
         if (draft && draft.version !== published?.version)
           this.sql.exec(
@@ -662,7 +704,11 @@ export class NarrationStore {
       // the published snapshot while the replacement is being planned.
       this.pending = true;
       try {
-        const plan = await this.plan(data, published);
+        const plan = await this.plan(
+          { ...data, rules: this.state("pronunciations") ?? [] },
+          published,
+          draft,
+        ).catch(() => null);
         if (!plan)
           return json({ error: "Invalid voice or article segments" }, 400);
         if (data.expectedHash && data.expectedHash !== plan.contentHash)
@@ -691,7 +737,7 @@ export class NarrationStore {
                       sum +
                       (ready.has(index)
                         ? 0
-                        : Array.from(segment.source).length),
+                        : Array.from(segment.text ?? segment.source).length),
                     0,
                   )
                 : plan.newCharacters,
@@ -699,7 +745,15 @@ export class NarrationStore {
             published?.contentHash === plan.contentHash &&
             published?.voice === plan.voice,
         };
-        if (action === "quote") return json(quote);
+        if (action === "quote")
+          return json(
+            plan.rules.length
+              ? {
+                  ...quote,
+                  pronunciation: pronunciationPlan(data.edition, plan.rules),
+                }
+              : quote,
+          );
         if (!this.env?.GOOGLE_TTS_SERVICE_ACCOUNT && quote.newCharacters > 0)
           return json(
             {
@@ -719,32 +773,30 @@ export class NarrationStore {
         if (quote.unchanged) return json({ unchanged: true });
         if (matchingDraft)
           return json({ ...this.draftStatus(draft), reused: plan.reused });
-        if (draft && draft.version !== published?.version)
-          this.sql.exec(
-            "DELETE FROM narration_clips WHERE version=?",
-            draft.version,
-          );
         const { reusable, newCharacters, reused, ...meta } = plan;
         const next = {
           ...meta,
           version: crypto.randomUUID(),
           startedAt: new Date().toISOString(),
-          durations: reusable.map((idx) =>
-            idx >= 0 ? (published.durations?.[idx] ?? null) : null,
-          ),
+          durations: reusable.map((clip) => clip?.duration ?? null),
           reused,
         };
-        reusable.forEach((previousIndex, index) => {
-          if (previousIndex >= 0)
+        reusable.forEach((clip, index) => {
+          if (clip)
             this.sql.exec(
               "INSERT INTO narration_clips SELECT ?,?,mp3 FROM narration_clips WHERE version=? AND idx=?",
               next.version,
               index,
-              published.version,
-              previousIndex,
+              clip.version,
+              clip.index,
             );
         });
         this.save("draft", next);
+        if (draft && draft.version !== published?.version)
+          this.sql.exec(
+            "DELETE FROM narration_clips WHERE version=?",
+            draft.version,
+          );
         return json(this.draftStatus(next));
       } finally {
         this.pending = false;
@@ -752,6 +804,28 @@ export class NarrationStore {
     }
     if (!draft || draft.version !== data.version)
       return json({ error: "Draft no longer available" }, 409);
+    if (
+      ["generate", "publish"].includes(action) &&
+      matchesEdition(draft, data.edition)
+    ) {
+      const rules = this.state("pronunciations") ?? [];
+      let current;
+      try {
+        current = pronunciationPlan(data.edition, rules).changed;
+      } catch {
+        return json({ error: "Review pronunciation rules first." }, 409);
+      }
+      const spoken = new Map(current.map(({ index, text }) => [index, text]));
+      if (
+        draft.segments.some(
+          (s, i) => (s.text ?? s.source) !== (spoken.get(i) ?? s.source),
+        )
+      )
+        return json(
+          { error: "Pronunciations changed. Refresh and replace the draft." },
+          409,
+        );
+    }
     if (action === "generate") {
       if (draft.importedFrom)
         return json(
@@ -820,6 +894,7 @@ export class NarrationStore {
           409,
         );
       const durations = draft.durations ?? draft.segments.map(() => null);
+      this.save("published-rules", draft.rules ?? []);
       this.save("published", {
         version: draft.version,
         path: draft.path,

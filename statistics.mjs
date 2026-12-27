@@ -112,6 +112,7 @@ export async function statsRoute(request, env) {
     if (
       request.method === "POST" &&
       [
+        "save-pronunciations",
         "quote",
         "start",
         "generate",
@@ -129,6 +130,7 @@ export async function statsRoute(request, env) {
         version: input.version,
         index: input.index,
         expectedHash: input.expectedHash,
+        ...(action === "save-pronunciations" ? { rules: input.rules } : {}),
         ...(action === "import-start"
           ? {
               manifest: input.manifest,

@@ -31,6 +31,12 @@ small{display:block;color:#606357}footer{margin-top:24px;font-size:14px;color:#6
 #audio-panel :is(#generate,#resume-gen,#publish-audio,#open-preview):enabled{background:#954121;color:white;border-color:#954121}
 #audio-panel small{margin-top:8px;overflow-wrap:anywhere}
 #audio-panel select{min-width:0;max-width:100%}
+#pronunciations{margin-bottom:20px;overflow-wrap:anywhere}
+#pronunciations fieldset{border:0;padding:0;margin:0;min-width:0}
+.pronunciation-row{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:12px;margin:12px 0}
+.pronunciation-row input{min-width:0;width:100%;display:block;padding:10px;border:1px solid #dcd7ca;border-radius:8px;font:16px system-ui}
+.pronunciation-row label{min-width:0}
+@media(max-width:540px){.pronunciation-row{grid-template-columns:1fr;gap:6px;border-bottom:1px solid #dedcd5;padding-bottom:12px}.pronunciation-row button{justify-self:end}}
 #usage{margin-bottom:24px}
 #usage .summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #usage h2{margin:0}
@@ -139,6 +145,17 @@ ${
 <small id="preview-notice" aria-live="polite"></small>
 <iframe id="preview-frame" title="Synchronized article preview" hidden></iframe>
 </article>
+<article id="pronunciations">
+<h2>Pronunciation overrides</h2>
+<p>Enter a word or phrase exactly as it appears, then spell it the way you want the Google voice to say it. Rules apply to this article and language only. Matches are case-sensitive and use whole words.</p>
+<fieldset id="rule-fields" disabled>
+<div id="pronunciation-list"></div>
+<div class="audio-actions"><button type="button" id="add-pronunciation">Add pronunciation</button><button type="button" id="save-pronunciations" disabled>Save and check matches</button><button type="button" id="undo-pronunciations" hidden>Undo edits</button></div>
+</fieldset>
+<small id="pronunciation-notice" role="status"></small>
+<div id="pronunciation-preview"></div>
+<small>Saving uses no synthesis characters. Generate a draft to hear the changes.</small>
+</article>
 <article id="audio-transfer" style="margin:20px 0">
 <h2>Transfer narration</h2>
 <p>${preview ? 'This is a preview environment. Export the audio here, then import it in the <a href="https://geosgraph.org/admin" target="_blank" rel="noopener noreferrer">production admin</a> once the same article is deployed.' : "This is production. Import a narration package from a preview to create a private draft. Review and publish it when ready."}</p>
@@ -180,7 +197,7 @@ ${
 </div>
 </section>
 </div>
-<script src="/audio-admin.js?v=8"></script>
+<script src="/audio-admin.js?v=9"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

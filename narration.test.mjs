@@ -210,6 +210,7 @@ test("audio mutation requires Google authorization", async () => {
     "preview-manifest",
     "preview-clip",
     "export-manifest",
+    "save-pronunciations",
     "export-clip",
     "import-start",
     "import-clip",

@@ -27,6 +27,108 @@ window.setupAudioAdmin = (credential) => {
   const previewSource = $("#preview-source");
   const openPreview = $("#open-preview");
   const closePreview = $("#close-preview");
+  const ruleList = $("#pronunciation-list");
+  const ruleNotice = $("#pronunciation-notice");
+  const rulePreview = $("#pronunciation-preview");
+  let dirty = false;
+  let savedRules = [];
+  function editRules() {
+    dirty = true;
+    rulePreview.replaceChildren();
+    ruleNotice.textContent = "Save changes to update the generation estimate.";
+    updateGeneration();
+  }
+  function addRule(rule = {}) {
+    const row = document.createElement("div");
+    row.className = "pronunciation-row";
+    for (const [key, label] of [
+      ["written", "Written as"],
+      ["spoken", "Read as"],
+    ]) {
+      const field = document.createElement("label");
+      field.textContent = label;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.name = key;
+      input.maxLength = 120;
+      input.value = rule[key] ?? "";
+      input.oninput = editRules;
+      field.append(input);
+      row.append(field);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.onclick = () => {
+      row.remove();
+      editRules();
+    };
+    row.append(remove);
+    ruleList.append(row);
+    return row;
+  }
+  function displayRules(rules) {
+    savedRules = rules;
+    dirty = false;
+    ruleList.replaceChildren();
+    for (const rule of rules) addRule(rule);
+    ruleNotice.textContent = "";
+    rulePreview.replaceChildren();
+  }
+  function showMatches(plan) {
+    if (dirty) return;
+    rulePreview.replaceChildren();
+    if (!plan) return;
+    const unused = plan.rules
+      .filter((_, i) => !plan.matches[i])
+      .map((r) => r.written);
+    const count = plan.matches.reduce((n, x) => n + x, 0);
+    const total = plan.changed.length;
+    ruleNotice.textContent =
+      `${count} ${count === 1 ? "match" : "matches"} in ${total} ${total === 1 ? "clip" : "clips"}.` +
+      (unused.length ? ` No match for ${unused.join(", ")}.` : "");
+    for (const { index, text } of plan.changed) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = `Clip ${index + 1} · ${edition.segments[index].type}`;
+      const original = document.createElement("p");
+      original.textContent = `Written · ${edition.segments[index].text}`;
+      const spoken = document.createElement("p");
+      spoken.textContent = `Read as · ${text}`;
+      details.append(summary, original, spoken);
+      rulePreview.append(details);
+    }
+  }
+  $("#add-pronunciation").onclick = () => {
+    const row = addRule();
+    editRules();
+    row.querySelector("input").focus();
+  };
+  $("#undo-pronunciations").onclick = () => {
+    displayRules(savedRules);
+    showMatches(quote?.pronunciation);
+    updateGeneration();
+  };
+  $("#save-pronunciations").onclick = async () => {
+    const rules = Array.from(ruleList.children, (row) => ({
+      written: row.querySelector('[name="written"]').value,
+      spoken: row.querySelector('[name="spoken"]').value,
+    }));
+    running = true;
+    updateGeneration();
+    try {
+      const result = await api("save-pronunciations", { rules });
+      displayRules(result.rules);
+      hidePreview();
+      await loadQuote();
+      if (!result.rules.length) ruleNotice.textContent = "Overrides cleared.";
+    } catch (error) {
+      ruleNotice.textContent = error.message;
+    } finally {
+      running = false;
+      updateGeneration();
+    }
+  };
   let published = false;
   const exportSource = $("#export-source");
   const exportAudio = $("#export-audio");
@@ -124,7 +226,7 @@ window.setupAudioAdmin = (credential) => {
         throw Error("Invalid audio package or wrong article/language.");
       if (
         !confirm(
-          `Import ${clips.length} clips into ${location.hostname}? ${draft && draft.importedFrom !== manifest.version ? "The current private draft will be replaced. " : ""}Published audio will not change until you publish.`,
+          `Import ${clips.length} clips into ${location.hostname}? ${draft && draft.importedFrom !== manifest.version ? "The current private draft will be replaced. " : ""}Package pronunciations will replace saved overrides. Published audio will not change until you publish.`,
         )
       )
         return;
@@ -225,7 +327,7 @@ window.setupAudioAdmin = (credential) => {
   function forecast() {
     const node = $("#usage-forecast");
     node.textContent = "";
-    if (!usage || !quote || running || loading) return;
+    if (!usage || !quote || running || loading || dirty) return;
     const after = usage.remaining - quote.newCharacters;
     node.textContent =
       after >= 0
@@ -320,10 +422,18 @@ window.setupAudioAdmin = (credential) => {
   function updateGeneration() {
     testGoogle.disabled = loading || running || testing || !loaded;
     updateTransfer();
+    $("#rule-fields").disabled = running || testing || loading || !loaded;
+    $("#save-pronunciations").disabled = !dirty;
+    $("#undo-pronunciations").hidden = !dirty;
+    $("#add-pronunciation").disabled = ruleList.children.length >= 100;
+    if (dirty) importAudio.disabled = true;
 
     forecast();
-    $("#cost-estimate").textContent =
-      draft?.importedFrom && draft.voice === cloudVoice.value
+    $("#cost-estimate").textContent = dirty
+      ? "Save pronunciation edits to refresh the estimate."
+      : draft?.importedFrom &&
+          draft.voice === cloudVoice.value &&
+          draft.contentHash === quote?.contentHash
         ? `${draft.generated} of ${draft.segments.length} clips imported · No Google synthesis required.`
         : quote
           ? `${quote.reused} of ${quote.total} clips ready · ${quote.newCharacters.toLocaleString()} new characters · $${(quote.newCharacters * 0.00003).toFixed(2)} estimated synthesis cost before free allowance.`
@@ -348,9 +458,10 @@ window.setupAudioAdmin = (credential) => {
       previewSource.value = "local";
     }
     openPreview.disabled = !loaded || loading;
-    story.disabled = testing || loading || running || !catalog.length;
-    cloudVoice.disabled = testing || loading || running || !loaded;
+    story.disabled = dirty || testing || loading || running || !catalog.length;
+    cloudVoice.disabled = dirty || testing || loading || running || !loaded;
     gen.disabled =
+      dirty ||
       !loaded ||
       loading ||
       running ||
@@ -359,9 +470,9 @@ window.setupAudioAdmin = (credential) => {
       quote.unchanged ||
       (!configured && quote.newCharacters > 0);
     resume.hidden = !matches || complete || !!draft?.importedFrom;
-    resume.disabled = testing || running || loading || !configured;
+    resume.disabled = dirty || testing || running || loading || !configured;
     publish.hidden = !complete;
-    publish.disabled = testing || running || loading || !complete;
+    publish.disabled = dirty || testing || running || loading || !complete;
     progress.hidden = !matches;
     if (draft) {
       progress.max = draft.segments.length;
@@ -377,11 +488,12 @@ window.setupAudioAdmin = (credential) => {
       const result = await api("quote", { voice: cloudVoice.value });
       if (id !== quoteRequest) return;
       quote = result;
+      showMatches(result.pronunciation);
       if (draft && draft.voice !== cloudVoice.value)
         cloudNotice.textContent = `The existing draft uses ${draft.voice.split("-").pop()}. Select that voice to resume or preview it.`;
       else if (draft && draft.contentHash !== quote.contentHash)
         cloudNotice.textContent =
-          "The article changed. Replace the outdated draft.";
+          "Article text or pronunciation changed. Replace the outdated draft.";
       else if (draft)
         cloudNotice.textContent =
           draft.generated === draft.segments.length
@@ -413,6 +525,7 @@ window.setupAudioAdmin = (credential) => {
   async function loadStatus() {
     try {
       const data = await api("status");
+      displayRules(data.rules ?? []);
       configured = data.configured;
       draft = data.draft;
       published = data.published;
@@ -548,6 +661,7 @@ window.setupAudioAdmin = (credential) => {
     audition.pause();
     edition = catalog.find((item) => item.path === story.value);
     if (!edition) return;
+    displayRules([]);
     ++quoteRequest;
     draft = null;
     showPublished(null);

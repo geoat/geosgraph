@@ -144,3 +144,19 @@ Resume an interrupted import by selecting the same package again.
 Preview the imported draft in the synchronized article player, then click Publish.
 Import creates only a draft in the selected environment; it never changes the
 source environment. Replacing an existing draft requires confirmation.
+
+### Pronunciation overrides
+
+In Admin → Audio, select the article and language, then add a written word
+or phrase and its spoken spelling. Save and check matches to inspect the
+resulting Google synthesis text before generating a draft. Saving is free.
+Rules use case-sensitive Unicode whole words, with the longest phrase
+winning at each position. Replacements are applied once. Use ordinary
+spelling, not SSML or IPA. Up to 100 rules are saved per edition.
+
+The original article remains the synchronization source. Changed clips
+use the spoken spelling for generation and character estimates. Matching
+clips from the same voice can be reused from the draft or published audio.
+Transfer packages include the recording's rules and replace the destination
+edition's saved rules on import. Older packages have no overrides.
+Device voice playback reads the original article.
