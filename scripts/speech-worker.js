@@ -2,7 +2,10 @@ import { Mp3Encoder } from "@breezystack/lamejs";
 import { env as transformersEnv } from "@huggingface/transformers";
 import { env, KokoroTTS } from "kokoro-js";
 
-import { splitNarrationText } from "./speech-chunks.mjs";
+import {
+  guardNarrationTokenizer,
+  splitNarrationText,
+} from "./speech-chunks.mjs";
 import {
   modelBytes,
   modelFile,
@@ -133,6 +136,7 @@ self.onmessage = async ({ data }) => {
             self.postMessage({ progress: Math.round(event.progress) });
         },
       });
+      model.tokenizer = guardNarrationTokenizer(model.tokenizer);
     }
     self.postMessage({ status: "Synthesizing locally…" });
     const buffer = await render(data.text);
