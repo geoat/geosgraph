@@ -30,7 +30,7 @@ window.setupAudioAdmin = (credential) => {
   };
   function localClip(text) {
     return new Promise((resolve, reject) => {
-      speechWorker ??= new Worker("/local-speech/worker.js?v=3", {
+      speechWorker ??= new Worker("/local-speech/worker.js?v=4", {
         type: "module",
       });
       const status = $("#model-status");

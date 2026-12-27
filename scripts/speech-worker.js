@@ -2,6 +2,7 @@ import { Mp3Encoder } from "@breezystack/lamejs";
 import { env as transformersEnv } from "@huggingface/transformers";
 import { env, KokoroTTS } from "kokoro-js";
 
+import { splitNarrationText } from "./speech-chunks.mjs";
 import {
   modelBytes,
   modelFile,
@@ -93,32 +94,10 @@ self.fetch = (input, options) => {
   return originalFetch(input, options);
 };
 let model;
-function pieces(text) {
-  const chunks = [];
-  const maxPartLength = 140;
-  for (const { segment } of new Intl.Segmenter("en", {
-    granularity: "sentence",
-  }).segment(text)) {
-    let part = "";
-    for (const word of segment.trim().split(/\s+/)) {
-      if (word.length > maxPartLength)
-        throw Error(
-          "A word is too long. Shorten it with a pronunciation override.",
-        );
-      if (part && part.length + 1 + word.length > maxPartLength) {
-        chunks.push(part);
-        part = "";
-      }
-      part = part ? `${part} ${word}` : word;
-    }
-    if (part) chunks.push(part);
-  }
-  return chunks;
-}
 async function render(text) {
   const encoder = new Mp3Encoder(1, 24000, 64);
   const bytes = [];
-  const parts = pieces(text);
+  const parts = splitNarrationText(text);
   for (const [index, part] of parts.entries()) {
     self.postMessage({
       status: `Synthesizing section ${index + 1} of ${parts.length}…`,
