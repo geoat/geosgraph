@@ -21,7 +21,52 @@ type Preview = {
   credential?: string;
   voiceURI?: string;
 };
-type Manifest = { version: string; segments: string[]; durations?: number[] };
+type Manifest = {
+  version: string;
+  segments: string[];
+  durations?: number[];
+  // A private draft playlist may contain only a subset of the article.
+  clipIndices?: number[];
+  articleTotal?: number;
+};
+
+function draftPlaylist(
+  value: Manifest & { readyIndices?: number[] },
+  nodes: HTMLElement[],
+) {
+  // Validate the full article before mapping saved clips onto a compact playlist.
+  if (!matchesArticle(value, nodes)) return null;
+  const ready = value.readyIndices;
+  if (
+    !Array.isArray(ready) ||
+    !ready.length ||
+    ready.some(
+      (i, j) =>
+        !Number.isInteger(i) ||
+        i < 0 ||
+        i >= nodes.length ||
+        (j > 0 && i <= ready[j - 1]),
+    )
+  )
+    return null;
+  const durations = ready.map((i) => value.durations?.[i]);
+  if (
+    durations.some(
+      (d) => typeof d !== "number" || !Number.isFinite(d) || d <= 0,
+    )
+  )
+    return null;
+  return {
+    nodes: ready.map((i) => nodes[i]),
+    manifest: {
+      version: value.version,
+      segments: ready.map((i) => value.segments[i]),
+      durations: durations as number[],
+      clipIndices: ready,
+      articleTotal: nodes.length,
+    },
+  };
+}
 function articleSegments() {
   const body = document.querySelector(".prose");
   const nodes = [
@@ -288,7 +333,20 @@ export function Listen({
           setError(
             "Narration unavailable. Check draft status or sign in again.",
           );
-        else if (matchesArticle(value, segments.current)) setManifest(value);
+        else if (preview.mode === "draft") {
+          const playlist = draftPlaylist(value, segments.current);
+          if (!playlist) {
+            setError(
+              "Draft audio does not match the current article. Reopen the preview.",
+            );
+          } else {
+            segments.current = playlist.nodes;
+            setTotal(playlist.nodes.length);
+            position.current = 0;
+            setIndex(0);
+            setManifest(playlist.manifest);
+          }
+        } else if (matchesArticle(value, segments.current)) setManifest(value);
         else
           setError(
             "Audio does not match the current article. Regenerate the draft.",
@@ -452,7 +510,7 @@ export function Listen({
       if (preview?.mode === "draft") {
         void draftRequest("preview-clip", {
           version: manifest.version,
-          index: i,
+          index: manifest.clipIndices?.[i] ?? i,
         })
           .then(async (response) => {
             if (!response.ok) throw Error();
@@ -620,6 +678,12 @@ export function Listen({
               <X size={20} />
             </button>
           </div>
+          {manifest?.articleTotal != null && total < manifest.articleTotal && (
+            <output>
+              {total} of {manifest.articleTotal} clips ready. Only saved clips
+              play. Reopen the audio player to include new clips.
+            </output>
+          )}
           {!loading &&
             (replaced ? (
               <div lang={lang} role="alert">

@@ -144,7 +144,7 @@ ${
 <p id="narration-status" role="status">Open this tab to load available articles.</p>
 <article id="sync-preview">
 <h2>Synchronized article preview</h2>
-<p>Preview playback is private and excluded from reading statistics.</p>
+<p>Preview saved draft clips at any time. Playback is private and excluded from reading statistics.</p>
 <div class="preview-controls">
 <label>Playback source<select id="preview-source"><option value="local">Device voice (free)</option><option value="draft" disabled>Generated draft</option><option value="published" disabled>Published narration</option></select></label>
 <button id="open-preview" type="button" disabled>Open preview</button>
@@ -213,7 +213,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=17"></script>
+<script src="/audio-admin.js?v=18"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

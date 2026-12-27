@@ -514,12 +514,20 @@ export class NarrationStore {
       });
     // Draft audio is served only via authenticated POSTs forwarded by statsRoute.
     if (action === "preview-manifest") {
-      if (!draft || this.count(draft.version) !== draft.segments.length)
-        return json({ error: "Complete the draft before previewing it." }, 409);
+      if (!draft) return json({ error: "No draft to preview." }, 409);
+      const readyIndices = this.draftStatus(draft).readyIndices.sort(
+        (a, b) => a - b,
+      );
+      if (!readyIndices.length)
+        return json(
+          { error: "Generate at least one clip before previewing." },
+          409,
+        );
       return json({
         version: draft.version,
         durations: draft.durations,
         segments: draft.segments.map((s) => s.source),
+        readyIndices,
       });
     }
     if (action === "preview-clip") {

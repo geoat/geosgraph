@@ -59,6 +59,7 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   assert.equal((await route("manifest")).status, 404);
   const { version } = await (await route("start", request)).json();
   assert.equal((await route("publish", { version, edition })).status, 409);
+  assert.equal((await route("preview-manifest", {})).status, 409);
   await route("generate", { version, edition, index: 0 });
   await route("generate", { version, edition, index: 0 });
   assert.equal(calls, 1);
@@ -84,7 +85,11 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     (await route("clip", null, `&version=${version}&index=0`)).status,
     404,
   );
-  assert.equal((await route("preview-manifest", {})).status, 409);
+  const partial = await (await route("preview-manifest", {})).json();
+  assert.deepEqual(partial.readyIndices, [0]);
+  assert.deepEqual(partial.segments, ["Heading", "Original"]);
+  assert.equal(partial.durations[1], null);
+  assert.equal((await route("publish", { version, edition })).status, 409);
   assert.equal(
     (await route("preview-clip", { version, index: 1 })).status,
     404,
@@ -100,6 +105,7 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   await route("generate", { version, edition, index: 1 });
   const preview = await (await route("preview-manifest", {})).json();
   assert.deepEqual(preview.segments, ["Heading", "Original"]);
+  assert.deepEqual(preview.readyIndices, [0, 1]);
   const privateClip = await route("preview-clip", { version, index: 0 });
   assert.equal(privateClip.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(Buffer.from(await privateClip.arrayBuffer()), audio);
@@ -599,8 +605,6 @@ test("Kokoro clips use the draft workflow without Google credentials or usage", 
     (await send("local-clip", { ...clip, segmentHash: "wrong" })).status,
     400,
   );
-  assert.equal((await send("local-clip", clip)).status, 200);
-  assert.equal((await (await send("local-start", req)).json()).generated, 1);
   assert.equal(
     (
       await send("local-clip", {
@@ -611,6 +615,18 @@ test("Kokoro clips use the draft workflow without Google credentials or usage", 
     ).status,
     200,
   );
+  const sparsePreview = await (await send("preview-manifest", {})).json();
+  assert.deepEqual(sparsePreview.readyIndices, [1]);
+  assert.equal(
+    (await send("preview-clip", { version: draft.version, index: 0 })).status,
+    404,
+  );
+  assert.equal(
+    (await send("preview-clip", { version: draft.version, index: 1 })).status,
+    200,
+  );
+  assert.equal((await (await send("local-start", req)).json()).generated, 1);
+  assert.equal((await send("local-clip", clip)).status, 200);
   assert.equal(
     (await send("publish", { edition, version: draft.version })).status,
     200,

@@ -578,7 +578,14 @@ window.setupAudioAdmin = (credential) => {
       ? "Replace published audio"
       : "Publish audio";
     gen.hidden = matches || locked;
-    previewSource.options[1].disabled = running || !complete;
+    const previewReady =
+      draft?.generated > 0 &&
+      draft.voice === cloudVoice.value &&
+      (matches || (running && !quote));
+    previewSource.options[1].disabled = !previewReady;
+    previewSource.options[1].textContent = previewReady
+      ? `Generated draft (${draft.generated}/${draft.segments.length} ready)`
+      : "Generated draft";
     previewSource.options[2].disabled = !published;
     if (previewSource.selectedOptions[0].disabled) {
       hidePreview();
@@ -722,8 +729,7 @@ window.setupAudioAdmin = (credential) => {
       await Promise.all([loadQuote(), refreshUsage()]);
       running = false;
       updateGeneration();
-      if (!previewSource.options[1].disabled) {
-        hidePreview();
+      if (!previewSource.options[1].disabled && previewFrame.hidden) {
         previewSource.value = "draft";
       }
     } catch (e) {
@@ -744,6 +750,7 @@ window.setupAudioAdmin = (credential) => {
       )
     )
       return;
+    hidePreview();
     running = true;
     updateGeneration();
     try {
