@@ -172,7 +172,7 @@ ${
 <small id="voice-notice" aria-live="polite"></small>
 <hr style="border:0;border-top:1px solid #dedcd5;margin:24px 0">
 <h2>Listen to an audio file</h2>
-<p>Select a recording or generated MP3 to audition privately on this device.</p>
+<p>Listen to an MP3 on this device. To import a narration package, open Advanced below.</p>
 <label for="audio-file">Audio file</label>
 <input id="audio-file" type="file" accept="audio/*">
 <audio id="audition" controls hidden preload="metadata"></audio>
@@ -189,7 +189,8 @@ ${
 <div class="audio-actions"><button type="button" id="export-audio" disabled>Download audio package</button></div>
 <hr style="border:0;border-top:1px solid #dedcd5;margin:20px 0">
 <label for="import-audio-file">Import audio package</label>
-<input id="import-audio-file" type="file" accept=".json,application/json" style="max-width:100%">
+<small id="package-hint">Choose the .geosgraph-audio.json file from Downloads (up to 64 MB).</small>
+<input id="import-audio-file" type="file" aria-describedby="package-hint" style="max-width:100%">
 <div class="audio-actions"><button type="button" id="import-audio" disabled>Import as private draft</button></div>
 <progress id="transfer-progress" max="1" value="0" style="width:100%" hidden></progress>
 <small id="transfer-notice" role="status">No Google synthesis is used. Reading statistics and quota records are not transferred.</small>
