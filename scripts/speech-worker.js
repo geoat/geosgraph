@@ -95,16 +95,17 @@ self.fetch = (input, options) => {
 let model;
 function pieces(text) {
   const chunks = [];
+  const maxPartLength = 140;
   for (const { segment } of new Intl.Segmenter("en", {
     granularity: "sentence",
   }).segment(text)) {
     let part = "";
     for (const word of segment.trim().split(/\s+/)) {
-      if (word.length > 200)
+      if (word.length > maxPartLength)
         throw Error(
           "A word is too long. Shorten it with a pronunciation override.",
         );
-      if (part && part.length + word.length > 200) {
+      if (part && part.length + 1 + word.length > maxPartLength) {
         chunks.push(part);
         part = "";
       }
@@ -117,7 +118,11 @@ function pieces(text) {
 async function render(text) {
   const encoder = new Mp3Encoder(1, 24000, 64);
   const bytes = [];
-  for (const part of pieces(text)) {
+  const parts = pieces(text);
+  for (const [index, part] of parts.entries()) {
+    self.postMessage({
+      status: `Synthesizing section ${index + 1} of ${parts.length}…`,
+    });
     const { audio } = await model.generate(part, { voice: "af_heart" });
     if (!audio?.length) throw Error("Kokoro produced no samples.");
     for (let i = 0; i < audio.length; i += 1152) {
@@ -130,6 +135,7 @@ async function render(text) {
       );
     }
   }
+  self.postMessage({ status: "Finishing MP3 clip…" });
   bytes.push(encoder.flush());
   const buffer = await new Blob(bytes).arrayBuffer();
   if (!buffer.byteLength || buffer.byteLength > 750000)

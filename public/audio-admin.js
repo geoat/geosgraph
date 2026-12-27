@@ -20,40 +20,79 @@ window.setupAudioAdmin = (credential) => {
     location.hostname === "develop-geosgraph.arungeothomas-144.workers.dev";
   const isLocal = () => cloudVoice.value === localVoice;
   let speechWorker;
+  let cancelLocalClip;
   let pauseRequested = false;
   const pauseLocal = $("#pause-local");
   pauseLocal.onclick = () => {
     pauseRequested = true;
     pauseLocal.disabled = true;
+    cancelLocalClip?.();
   };
   function localClip(text) {
     return new Promise((resolve, reject) => {
-      speechWorker ??= new Worker("/local-speech/worker.js?v=2", {
+      speechWorker ??= new Worker("/local-speech/worker.js?v=3", {
         type: "module",
       });
+      const status = $("#model-status");
+      let phase = "Preparing local model…";
+      let lastUpdate = Date.now();
+      let watchdog;
+      const timer = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - lastUpdate) / 1000);
+        status.textContent = `${phase} · ${elapsed}s`;
+      }, 1000);
+      const cleanup = () => {
+        clearTimeout(watchdog);
+        clearInterval(timer);
+        cancelLocalClip = undefined;
+        speechWorker.onmessage = null;
+        speechWorker.onerror = null;
+        speechWorker.onmessageerror = null;
+      };
       const fail = (message) => {
-        speechWorker?.terminate();
+        cleanup();
+        speechWorker.terminate();
         speechWorker = null;
         reject(Error(message));
       };
+      function updatePhase(message) {
+        phase = message;
+        lastUpdate = Date.now();
+        status.textContent = message;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(
+          () =>
+            fail(
+              `Local generation stalled during "${phase}". Keep this tab open or try a desktop browser.`,
+            ),
+          180000,
+        );
+      }
+      cancelLocalClip = () => fail("Generation paused.");
       speechWorker.onerror = () =>
         fail("Local speech worker failed. Try a desktop browser.");
+      speechWorker.onmessageerror = () => fail("Unable to read local audio.");
       speechWorker.onmessage = ({ data }) => {
         if (data.progress !== undefined) {
-          $("#model-status").textContent =
-            `Downloading model · ${data.progress}%`;
+          updatePhase(`Downloading model · ${data.progress}%`);
         } else if (data.status) {
-          $("#model-status").textContent = data.status;
+          updatePhase(data.status);
         } else if (data.error) fail(data.error);
         else if (data.buffer) {
-          $("#model-status").textContent = "Local model ready";
-          const bytes = new Uint8Array(data.buffer);
-          let binary = "";
-          for (let i = 0; i < bytes.length; i += 8192)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-          resolve(btoa(binary));
+          cleanup();
+          status.textContent = "Local model ready";
+          try {
+            const bytes = new Uint8Array(data.buffer);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 8192)
+              binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            resolve(btoa(binary));
+          } catch (error) {
+            reject(error);
+          }
         }
       };
+      updatePhase(phase);
       speechWorker.postMessage({ text });
     });
   }
@@ -356,6 +395,7 @@ window.setupAudioAdmin = (credential) => {
     const response = await fetch(url, {
       method: "POST",
       cache: "no-store",
+      signal: action === "generate" ? undefined : AbortSignal.timeout(90000),
       headers: {
         Authorization: `Bearer ${credential}`,
         "Content-Type": "application/json",
@@ -655,14 +695,24 @@ window.setupAudioAdmin = (credential) => {
         cloudNotice.textContent = `Generating clip ${i + 1} of ${draft.segments.length}…`;
         if (pauseRequested) break;
         const segment = draft.segments[i];
-        const result = isLocal()
-          ? await api("local-clip", {
+        let result;
+        if (isLocal()) {
+          const mp3 = await localClip(segment.text ?? segment.source);
+          $("#model-status").textContent = "Saving generated clip…";
+          try {
+            result = await api("local-clip", {
               version: draft.version,
               index: i,
               segmentHash: segment.hash,
-              mp3: await localClip(segment.text ?? segment.source),
-            })
-          : await api("generate", { version: draft.version, index: i });
+              mp3,
+            });
+          } catch (error) {
+            throw Error(`Could not save clip ${i + 1}: ${error.message}`);
+          }
+          $("#model-status").textContent = "Local model ready";
+        } else {
+          result = await api("generate", { version: draft.version, index: i });
+        }
         draft.generated = result.generated;
         if (!isLocal()) void refreshUsage();
         ready.add(i);
@@ -678,7 +728,9 @@ window.setupAudioAdmin = (credential) => {
       }
     } catch (e) {
       await Promise.all([loadQuote(), refreshUsage()]);
-      cloudNotice.textContent = `${e.message} Resume to retry this draft.`;
+      cloudNotice.textContent = pauseRequested
+        ? "Generation paused. Resume to continue this draft."
+        : `${e.message} Resume to retry this draft.`;
     } finally {
       running = false;
       updateGeneration();

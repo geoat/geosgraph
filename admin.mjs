@@ -163,7 +163,7 @@ ${
 <small id="segment-breakdown"></small>
 <small id="cost-estimate"></small>
 <small id="model-status" role="status" hidden></small>
-<div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="pause-local" hidden>Pause after clip</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
+<div class="audio-actions"><button type="button" id="generate" disabled>Generate draft</button><button type="button" id="resume-gen" hidden>Resume draft</button><button type="button" id="pause-local" hidden>Pause</button><button type="button" id="publish-audio" disabled>Publish audio</button></div>
 <progress id="generation-progress" value="0" max="1" style="width:100%" hidden></progress>
 <small id="cloud-notice" aria-live="polite">Checking generation configuration…</small>
 </article>
@@ -213,7 +213,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=14"></script>
+<script src="/audio-admin.js?v=15"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
