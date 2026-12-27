@@ -22,6 +22,37 @@ type Preview = {
   voiceURI?: string;
 };
 type Manifest = { version: string; segments: string[]; durations?: number[] };
+function articleSegments() {
+  const body = document.querySelector(".prose");
+  const nodes = [
+    document.querySelector<HTMLElement>("article h1"),
+    document.querySelector<HTMLElement>("article .subtitle"),
+    ...Array.from(
+      body?.querySelectorAll<HTMLElement>("h2,h3,p,li,blockquote") ?? [],
+    ),
+  ];
+  return nodes.filter(
+    (el): el is HTMLElement =>
+      !!el &&
+      !!el.textContent?.trim() &&
+      !el.closest("figure,dialog,button,svg,script,style") &&
+      (!body?.contains(el) || !el.parentElement?.closest("p,li,blockquote")),
+  );
+}
+function matchesArticle(value: Manifest, nodes: HTMLElement[]) {
+  return (
+    typeof value?.version === "string" &&
+    !!value.version &&
+    Array.isArray(value.segments) &&
+    nodes.length > 0 &&
+    value.segments.length === nodes.length &&
+    value.segments.every(
+      (text, i) =>
+        text.replace(/\s+/g, " ").trim() ===
+        nodes[i].textContent?.replace(/\s+/g, " ").trim(),
+    )
+  );
+}
 function clock(seconds: number) {
   return (
     Math.floor(seconds / 60) +
@@ -60,7 +91,6 @@ export function Listen({
 }) {
   const copy = labels[lang];
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [awaitingPreview, setAwaitingPreview] = useState(false);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [manifest, setManifest] = useState<Manifest | null>(null);
@@ -89,7 +119,6 @@ export function Listen({
   const objectUrl = useRef<string | null>(null);
   useEffect(() => {
     if (!isAdminAudioPreview()) return;
-    setAwaitingPreview(true);
     function receive(event: MessageEvent) {
       if (
         event.origin !== location.origin ||
@@ -105,7 +134,6 @@ export function Listen({
         credential: event.data.credential,
         voiceURI: event.data.voiceURI,
       });
-      setAwaitingPreview(false);
     }
     window.addEventListener("message", receive);
     window.parent.postMessage(
@@ -128,7 +156,7 @@ export function Listen({
   const followRef = useRef(true);
   const speedRef = useRef(1);
   useEffect(() => {
-    if (!open) return;
+    if (!open || preview?.mode !== "local") return;
     const update = () => {
       const voices =
         window.speechSynthesis
@@ -169,6 +197,30 @@ export function Listen({
     };
   }, [clearClip]);
   const manifestUrl = `/api/audio?${new URLSearchParams({ action: "manifest", path })}`;
+  useEffect(() => {
+    if (isAdminAudioPreview()) return;
+    const controller = new AbortController();
+    async function checkPublication() {
+      const response = await fetch(manifestUrl, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) return;
+      const value = await response.json();
+      if (
+        !controller.signal.aborted &&
+        value?.path === path &&
+        value.language === lang &&
+        matchesArticle(value, articleSegments())
+      ) {
+        setManifest(value);
+      }
+    }
+    void checkPublication().catch(() => {
+      // Keep the control hidden when availability cannot be confirmed.
+    });
+    return () => controller.abort();
+  }, [manifestUrl, path, lang]);
   const clipUrl = (m: Manifest, i: number) =>
     "/api/audio?" +
     new URLSearchParams({
@@ -194,22 +246,7 @@ export function Listen({
     setLoading(true);
     setError("");
     const run = ++generation.current;
-    setManifest(null);
-    const body = document.querySelector(".prose");
-    const nodes = [
-      document.querySelector<HTMLElement>("article h1"),
-      document.querySelector<HTMLElement>("article .subtitle"),
-      ...Array.from(
-        body?.querySelectorAll<HTMLElement>("h2,h3,p,li,blockquote") ?? [],
-      ),
-    ];
-    segments.current = nodes.filter(
-      (el): el is HTMLElement =>
-        !!el &&
-        !!el.textContent?.trim() &&
-        !el.closest("figure,dialog,button,svg,script,style") &&
-        (!body?.contains(el) || !el.parentElement?.closest("p,li,blockquote")),
-    );
+    segments.current = articleSegments();
     setTotal(segments.current.length);
     offset.current = 0;
     setSeconds(0);
@@ -235,61 +272,46 @@ export function Listen({
         setLoading(false);
         return;
       }
-      const response =
-        preview?.mode === "draft"
-          ? await draftRequest("preview-manifest")
-          : await fetch(manifestUrl, { cache: "no-store" });
-      if (generation.current !== run) return;
-      if (response.ok) {
-        const value: Manifest = await response.json();
-        if (generation.current !== run) return;
-        if (
-          value.segments.length === segments.current.length &&
-          value.segments.every(
-            (text, i) =>
-              text.replace(/\s+/g, " ").trim() ===
-              segments.current[i].textContent?.replace(/\s+/g, " ").trim(),
-          )
-        ) {
-          if (!preview)
-            try {
-              const point = JSON.parse(
-                localStorage.getItem(`audio-offset:${path}`) ?? "null",
-              );
-              if (point?.version && point.version !== value.version) {
-                position.current = 0;
-                setIndex(0);
-              } else if (
-                point?.version === value.version &&
-                point.index === position.current &&
-                Number.isFinite(point.seconds) &&
-                point.seconds > 0 &&
-                point.seconds < (value.durations?.[point.index] ?? Infinity)
-              ) {
-                offset.current = point.seconds;
-                setSeconds(point.seconds);
-              }
-            } catch {}
-          setManifest(value);
-        } else {
-          setManifest(null);
-          if (preview)
-            setError(
-              "Audio does not match the current article. Regenerate the draft.",
-            );
-        }
-      } else {
+      if (preview) {
         setManifest(null);
-        if (preview)
+        const response =
+          preview.mode === "draft"
+            ? await draftRequest("preview-manifest")
+            : await fetch(manifestUrl, { cache: "no-store" });
+        const value = response.ok ? await response.json() : null;
+        if (generation.current !== run) return;
+        if (!value)
           setError(
             "Narration unavailable. Check draft status or sign in again.",
           );
+        else if (matchesArticle(value, segments.current)) setManifest(value);
+        else
+          setError(
+            "Audio does not match the current article. Regenerate the draft.",
+          );
+      } else if (manifest) {
+        try {
+          const point = JSON.parse(
+            localStorage.getItem(`audio-offset:${path}`) ?? "null",
+          );
+          if (point?.version && point.version !== manifest.version) {
+            position.current = 0;
+            setIndex(0);
+          } else if (
+            point?.version === manifest.version &&
+            point.index === position.current &&
+            Number.isFinite(point.seconds) &&
+            point.seconds > 0 &&
+            point.seconds < (manifest.durations?.[point.index] ?? Infinity)
+          ) {
+            offset.current = point.seconds;
+            setSeconds(point.seconds);
+          }
+        } catch {}
       }
     } catch {
       if (generation.current !== run) return;
-      setManifest(null);
-      if (preview)
-        setError("Narration unavailable. Try reopening the preview.");
+      setError("Narration unavailable. Try reopening the preview.");
     }
     setLoading(false);
   }
@@ -518,7 +540,7 @@ export function Listen({
   const canPlay =
     !replaced &&
     !loading &&
-    !!(manifest || (voice && (!preview || preview.mode === "local")));
+    !!(manifest || (voice && preview?.mode === "local"));
   const playSegment = useRef(playAt);
   useEffect(() => {
     playSegment.current = playAt;
@@ -546,6 +568,7 @@ export function Listen({
       for (const remove of listeners) remove();
     };
   }, [open, canPlay]);
+  if (!preview && !manifest) return children(null);
   const heading = children(
     <button
       type="button"
@@ -554,7 +577,6 @@ export function Listen({
       aria-label={copy.listen}
       title={copy.listen}
       aria-expanded={open}
-      disabled={awaitingPreview}
       onClick={() => (open ? close() : void show())}
     >
       <Headphones aria-hidden="true" />

@@ -95,7 +95,7 @@ a fresh draft. During playback readers can select a paragraph or heading to
 jump to it, or use the keyboard-accessible progress slider. Publishing replaces the recording and deletes the previous clips in one transaction.
 If playback fails after a replacement, listeners can refresh and start over with the new clips.
 Recorded narration remembers the clip and time offset on this browser.
-The offset is ignored for a different version. The device voice resumes at the paragraph. Metadata
+The offset is ignored for a different version. Readers see the headphones icon only when published audio matches the selected article, language and text. Device voices are available only in the admin preview. Metadata
 includes article date, language, text hash, generation and publication dates,
 voice and duration (when MP3 frame duration is available).
 The current storage uses the already configured Durable Object; no additional

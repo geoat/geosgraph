@@ -109,7 +109,7 @@ export function Reader({
       </header>
       <main>
         <article>
-          <Listen path={path} lang={lang}>
+          <Listen key={path} path={path} lang={lang}>
             {(listenButton) => (
               <div className="heading">
                 {intro}
