@@ -3,12 +3,13 @@
   "name": "geosgraph",
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
-  "main": "worker.mjs",
+  "main": "worker-entry.mjs",
   "previews": {
     "vars": {
       "IS_PREVIEW": "1",
       "CHIRP_MONTHLY_LIMIT": "900000",
-      "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
+      "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com",
+      "CHIRP_SHARED": "1"
     },
     "durable_objects": {
       "bindings": [
@@ -17,11 +18,19 @@
           "class_name": "ReadCounts"
         }
       ]
-    }
+    },
+    "services": [
+      {
+        "binding": "CHIRP_LEDGER",
+        "service": "geosgraph",
+        "entrypoint": "ChirpLedger"
+      }
+    ]
   },
   "vars": {
     "CHIRP_MONTHLY_LIMIT": "900000",
-    "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "143431320817-b4rmmcmvmcubcpn39q7iceuicb11mqje.apps.googleusercontent.com",
+    "CHIRP_SHARED": "1"
   },
   "durable_objects": {
     "bindings": [

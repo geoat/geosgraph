@@ -133,18 +133,23 @@ draft persistence, listening metrics and publication with simulated audio.
 
 ## Monthly Chirp 3 HD allowance
 
-Admin → Audio displays a UTC calendar-month estimate for the current environment.
-One usage object covers all editions. Each Google synthesis attempt reserves its
-Unicode character count before sending. HTTP success confirms usage even when
-the returned recording cannot be saved. Rejected 4xx requests except timeouts
-release the reservation. Ambiguous requests remain reserved for the month.
-Replaying, reusing, publishing and device speech do not consume new characters.
-The estimate starts when tracking begins and excludes other apps and environments.
-Check Google Cloud Billing for account-wide charges. The displayed monthly
-free allowance is a pricing threshold. CHIRP_MONTHLY_LIMIT in wrangler.jsonc
-sets the separate monthly generation cap (900,000 in each environment).
-Confirmed and pending requests count toward it. The cap applies to this
-installation and does not cover external Google usage.
+Admin → Audio displays a combined UTC calendar-month estimate for main and develop.
+A private Cloudflare service binding routes preview quota reservations and summaries
+to the production Chirp ledger. The existing develop ledger is imported by request
+ID when its updated admin page opens. Imports are idempotent and preserve the
+earliest tracking date, confirmed usage and unresolved reservations. Google
+generation fails closed until the existing ledger has synchronized. Preview
+audio, sessions and reading statistics remain isolated.
+
+Each Google synthesis attempt reserves its Unicode character count in the shared
+ledger before sending. HTTP success confirms usage even when the returned recording
+cannot be saved. Rejected 4xx requests except timeouts release the reservation.
+Ambiguous requests remain reserved for the month. Replaying, reusing, publishing
+and device speech do not consume new characters. The estimate excludes other
+apps and usage before tracking began. Check Google Cloud Billing for account-wide
+charges. The displayed monthly free allowance is a pricing threshold.
+CHIRP_MONTHLY_LIMIT in production wrangler.jsonc sets one shared generation cap
+of 900,000. Confirmed and pending requests count toward it.
 
 ### Transfer narration between preview and production
 

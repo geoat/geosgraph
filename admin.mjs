@@ -134,7 +134,7 @@ ${
 <div class="summary"><h2>Chirp 3 HD usage</h2><button type="button" id="refresh-usage">Refresh</button></div>
 <small id="usage-period">Loading monthly usage…</small>
 <dl>
-<div><dt>Consumed here</dt><dd id="consumed">—</dd></div>
+<div><dt>Combined consumption</dt><dd id="consumed">—</dd></div>
 <div><dt>Estimated remaining</dt><dd id="remaining">—</dd></div>
 <div><dt>Free characters</dt><dd id="allowance">—</dd></div>
 </dl>
@@ -142,7 +142,7 @@ ${
 <small role="status" id="usage-warning"></small>
 <small id="usage-limit"></small>
 <small id="usage-forecast"></small>
-<small>All articles and languages in this ${preview ? "preview" : "environment"}. Other environments, prior usage and other apps may reduce the balance. <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Check Google Cloud Billing</a></small>
+<small>Shared by main and develop, all articles and languages. This tracks geosgraph synthesis requests. Google usage outside geosgraph or before tracking began may reduce the actual balance. <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Check Google Cloud Billing</a></small>
 </article>
 <h2>Article narration</h2>
 <label>Article and language<select id="audio-story" disabled><option>Loading articles…</option></select></label>
@@ -217,7 +217,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=23"></script>
+<script src="/audio-admin.js?v=24"></script>
 <script src="/reading-report.js?v=6"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

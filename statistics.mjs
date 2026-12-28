@@ -1,6 +1,11 @@
 import { base64url, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { adminPage } from "./admin.mjs";
-import { audioUsage, generationLimit, usageRequest } from "./audio-usage.mjs";
+import {
+  audioUsage,
+  generationLimit,
+  syncLegacyUsage,
+  usageRequest,
+} from "./audio-usage.mjs";
 import { NarrationStore, narrationObjectName } from "./narration.mjs";
 
 const productionOrigin = "https://geosgraph.org";
@@ -118,10 +123,25 @@ export async function statsRoute(request, env) {
   } else if (url.origin !== productionOrigin) return empty(404);
   const origin = url.origin;
   const id = env.GOOGLE_CLIENT_ID;
+  const stableDevelop =
+    preview &&
+    url.hostname === "develop-geosgraph.arungeothomas-144.workers.dev";
   if (url.pathname.startsWith("/admin")) {
+    // Migrate old develop usage once the new preview is deployed. The import
+    // is idempotent and only makes already recorded usage visible to main.
+    let sync;
+    if (stableDevelop && env.CHIRP_SHARED === "1") {
+      try {
+        await syncLegacyUsage(env);
+        sync = "complete";
+      } catch {
+        sync = "unavailable";
+      }
+    }
     return new Response(adminPage(id, preview), {
       headers: {
         ...headers,
+        ...(sync ? { "X-Chirp-Ledger-Sync": sync } : {}),
         "Content-Type": "text/html; charset=utf-8",
         "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
       },
@@ -205,7 +225,24 @@ export async function statsRoute(request, env) {
         },
         { status: 403, headers },
       );
-    if (action === "usage") return usageRequest(env);
+    if (action === "usage") {
+      try {
+        const response = await usageRequest(env);
+        if (!response.ok && stableDevelop && env.CHIRP_SHARED === "1") {
+          await syncLegacyUsage(env);
+          return await usageRequest(env);
+        }
+        return response;
+      } catch {
+        return Response.json(
+          {
+            error:
+              "Shared Chirp usage is unavailable. Try refreshing in a moment.",
+          },
+          { status: 503, headers },
+        );
+      }
+    }
     let body = request.method === "POST" ? await request.text() : undefined;
     if (body && new TextEncoder().encode(body).length > bodyLimit)
       return empty(413);

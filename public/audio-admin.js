@@ -437,7 +437,7 @@ window.setupAudioAdmin = () => {
         result.limit === 0
           ? "Google generation is disabled by the monthly limit. Local English audio remains available."
           : Number.isSafeInteger(result.limit)
-            ? `Generation limit: ${count(result.available)} of ${count(result.limit)} characters available this UTC month.`
+            ? `Shared generation limit: ${count(result.available)} of ${count(result.limit)} characters available this UTC month.`
             : "";
       const date = new Date(result.updated);
       const month = date.toLocaleDateString("en-GB", {
@@ -469,7 +469,7 @@ window.setupAudioAdmin = () => {
       else if (!result.remaining)
         warnings.push("Free allowance may be exhausted.");
       $("#usage-warning").textContent = warnings.join(" ");
-    } catch {
+    } catch (error) {
       if (serial !== usageSerial) return;
       usage = null;
       $("#usage-limit").textContent = "";
@@ -478,7 +478,7 @@ window.setupAudioAdmin = () => {
         $(`#${key}`).textContent = "—";
       $("#usage-period").textContent = "Usage unavailable";
       $("#usage-warning").textContent =
-        "Refresh or sign in again to check the balance.";
+        error.message || "Refresh or sign in again to check the balance.";
     } finally {
       if (serial === usageSerial) {
         $("#refresh-usage").disabled = false;
@@ -693,7 +693,7 @@ window.setupAudioAdmin = () => {
       loading ||
       testing ||
       dirty ||
-      (!isLocal() && (!configured || (usage && characters > usage.available)));
+      (!isLocal() && (!configured || !usage || characters > usage.available));
   }
   regenSelect.onchange = () => {
     clearClipPlayback();
@@ -787,7 +787,7 @@ window.setupAudioAdmin = () => {
       testing ||
       !quote ||
       quote.unchanged ||
-      (!local && !configured && quote.newCharacters > 0);
+      (!local && (!configured || !usage) && quote.newCharacters > 0);
     resume.hidden = locked || !matches || complete || !!draft?.importedFrom;
     resume.disabled =
       overLimit ||
@@ -795,7 +795,7 @@ window.setupAudioAdmin = () => {
       testing ||
       running ||
       loading ||
-      (!local && !configured);
+      (!local && (!configured || !usage));
     removePublished.hidden = !published;
     removePublished.disabled =
       !publishedVersion || dirty || testing || running || loading || !loaded;
