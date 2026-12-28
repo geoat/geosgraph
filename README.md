@@ -29,7 +29,10 @@ in the vars section of wrangler.jsonc.
 Only the public client ID is needed. The Worker verifies the Google signature,
 issuer, audience, lifetime and verified email against the owner digest.
 No Google credentials are stored in the database. Without configuration the
-report stays inaccessible and collection continues.
+report stays inaccessible and collection continues. Each successful Google login
+creates an opaque seven-day, origin-bound admin session. Only its SHA-256 digest
+is stored in the private SQLite Durable Object. The host-only Secure, HttpOnly,
+SameSite=Strict cookie is revoked on sign-out.
 
 Run node --test statistics.test.mjs with TEST_OWNER set to the authorized
 email to include the positive token test.
@@ -101,13 +104,16 @@ voice and duration (when MP3 frame duration is available).
 The current storage uses the already configured Durable Object; no additional
 R2 bucket is required for this initial implementation.
 
-Only the stable develop preview can generate narration. Set GOOGLE_TTS_SERVICE_ACCOUNT
-only on that preview. Production and other previews can import, review and publish
-without access to Google TTS. If the preview hostname changes, update the allowlist
-in statistics.mjs and the authorized origin in Google Cloud.
+Production and previews support the same narration features. Configure
+GOOGLE_TTS_SERVICE_ACCOUNT as a secret in each environment where Chirp is needed.
+Kokoro requires no Google TTS credential. The authorized Google sign-in origins
+must include each admin hostname in use. Sessions last seven days on each origin
+and can be revoked using Sign out. Drafts, published audio and statistics remain
+isolated between preview and production.
 Enable Cloud Text-to-Speech on the Google Cloud project and configure billing.
 Use a dedicated service account with only the permissions required to synthesize
 speech and consume the API. Do not commit credentials or transmit them in chat.
+For production, use the Worker secret UI or `npx wrangler secret put GOOGLE_TTS_SERVICE_ACCOUNT`.
 For the develop preview, use the Preview secret UI or (after wrangler login):
 npx wrangler preview secret put GOOGLE_TTS_SERVICE_ACCOUNT --name develop < /secure/path/service-account.json
 
@@ -130,7 +136,7 @@ Replaying, reusing, publishing and device speech do not consume new characters.
 The estimate starts when tracking begins and excludes other apps and environments.
 Check Google Cloud Billing for account-wide charges. The displayed monthly
 free allowance is a pricing threshold. CHIRP_MONTHLY_LIMIT in wrangler.jsonc
-sets the separate monthly generation cap (900,000 on develop and zero on main).
+sets the separate monthly generation cap (900,000 in each environment).
 Confirmed and pending requests count toward it. The cap applies to this
 installation and does not cover external Google usage.
 
@@ -155,7 +161,7 @@ source environment. Replacing an existing draft requires confirmation.
 
 ### Pronunciation overrides
 
-On develop, select the article and language in Admin → Audio, open Advanced, then add a written word
+In Admin → Audio, select the article and language, open Advanced, then add a written word
 or phrase and its spoken spelling. Save and check matches to inspect the
 resulting Google synthesis text before generating a draft. Saving is free.
 Rules use case-sensitive Unicode whole words, with the longest phrase
@@ -169,9 +175,9 @@ Transfer packages include the recording's rules and replace the destination
 edition's saved rules on import. Older packages have no overrides.
 Device voice playback reads the original article.
 
-### Local English narration (develop)
+### Local English narration
 
-On the stable develop admin, select the English article edition and Kokoro Heart (local, free). First use downloads the pinned quantized Kokoro model (about 92 MB) and the bundled WASM runtime. The browser caches model data where available. Inference and MP3 encoding run on the administrator's device in a Web Worker. A desktop browser is recommended, and the tab should remain open while generating. Pause generation at any time or resume a saved draft. The local worker keeps short paragraphs intact, and groups whole sentences. Long sentences are never split; inputs exceeding the model token limit fail explicitly instead of being truncated. It displays progress within each clip and stops if a single phase makes no progress for three minutes. Completed clips remain stored. No Google characters are consumed, and there is no automatic cloud fallback. Pronunciation substitutions are applied to the text returned from the existing draft plan. Publishing and transferring use the existing MP3 storage and manifest format. The build downloads and checks the pinned model weights by SHA-256, then serves them from the site in individually cacheable 12 MiB chunks. The browser does not need to access Hugging Face. The model weights stay outside Git; dependencies and model revision are pinned. The local runtime is generated by the prebuild scripts and is not required by readers.
+On the admin page, select the English article edition and Kokoro Heart (local, free). First use downloads the pinned quantized Kokoro model (about 92 MB) and the bundled WASM runtime. The browser caches model data where available. Inference and MP3 encoding run on the administrator's device in a Web Worker. A desktop browser is recommended, and the tab should remain open while generating. Pause generation at any time or resume a saved draft. The local worker keeps short paragraphs intact, and groups whole sentences. Long sentences are never split; inputs exceeding the model token limit fail explicitly instead of being truncated. It displays progress within each clip and stops if a single phase makes no progress for three minutes. Completed clips remain stored. No Google characters are consumed, and there is no automatic cloud fallback. Pronunciation substitutions are applied to the text returned from the existing draft plan. Publishing and transferring use the existing MP3 storage and manifest format. The build downloads and checks the pinned model weights by SHA-256, then serves them from the site in individually cacheable 12 MiB chunks. The browser does not need to access Hugging Face. The model weights stay outside Git; dependencies and model revision are pinned. The local runtime is generated by the prebuild scripts and is not required by readers.
 
 
 

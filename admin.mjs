@@ -214,8 +214,8 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=22"></script>
-<script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
+<script src="/audio-admin.js?v=23"></script>
+<script src="/reading-report.js?v=5"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
 </main></body></html>`;

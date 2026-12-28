@@ -3,24 +3,38 @@
   const statusLine = $("[role=status]"),
     signout = $("header button");
   const clearReport = () => location.replace("/admin");
-  signout.onclick = clearReport;
+  signout.onclick = async () => {
+    signout.disabled = true;
+    try {
+      const result = await fetch("/api/admin-session?action=logout", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!result.ok) throw Error();
+      clearReport();
+    } catch {
+      signout.disabled = false;
+      alert("Sign-out failed. Please try again.");
+    }
+  };
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) clearReport();
   });
-  window.showReport = async ({ credential }) => {
+  async function loadReport(restore = false) {
     statusLine.textContent = "Loading…";
     try {
       const response = await fetch("/api/stats", {
         method: "POST",
-        headers: { Authorization: `Bearer ${credential}` },
         cache: "no-store",
       });
       if (!response.ok) {
         statusLine.textContent =
           response.status === 401
-            ? "Access denied. Sign in with the administrator account."
+            ? restore
+              ? "Sign in with the administrator Google account."
+              : "Access denied. Sign in with the administrator account."
             : "Statistics unavailable. Please try again.";
-        return;
+        return false;
       }
       const rows = await response.json();
       const toggle = $("#exclude"),
@@ -44,10 +58,7 @@
           const saved = await fetch("/api/stats", {
             method: "POST",
             cache: "no-store",
-            headers: {
-              Authorization: `Bearer ${credential}`,
-              "X-Reading-Mode": desired ? "exclude" : "count",
-            },
+            headers: { "X-Reading-Mode": desired ? "exclude" : "count" },
           });
           if (!saved.ok) throw Error();
           updatePreference(saved);
@@ -62,10 +73,38 @@
       $("#login").hidden = true;
       $("#admin-content").hidden = signout.hidden = false;
       statusLine.hidden = true;
-      window.setupAudioAdmin(credential);
-      setTimeout(clearReport, 900000);
+      window.setupAudioAdmin();
+      return true;
     } catch {
       statusLine.textContent = "Statistics unavailable. Please try again.";
+      return false;
+    }
+  }
+  const restoring = loadReport(true);
+  let signingIn = false;
+  window.showReport = async ({ credential }) => {
+    if (signingIn) return;
+    signingIn = true;
+    try {
+      if (await restoring) return;
+      statusLine.textContent = "Signing in…";
+      const result = await fetch("/api/admin-session?action=login", {
+        method: "POST",
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${credential}` },
+      });
+      if (!result.ok) {
+        statusLine.textContent =
+          result.status === 401
+            ? "Access denied. Sign in with the administrator account."
+            : "Sign-in unavailable. Please try again.";
+        return;
+      }
+      await loadReport();
+    } catch {
+      statusLine.textContent = "Sign-in unavailable. Please try again.";
+    } finally {
+      signingIn = false;
     }
   };
   function dashboard(rows, date) {

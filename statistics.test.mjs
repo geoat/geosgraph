@@ -210,3 +210,132 @@ test("preview requests stay on the preview and cannot use production storage", a
   assert.equal((await post(prod, "/api/read", prod, bindings)).status, 204);
   assert.deepEqual(calls, ["preview-articles", "articles"]);
 });
+
+test("admin sessions persist, expire, revoke and enable narration in both environments", async () => {
+  const stores = new Map();
+  const edition = {
+    path: "/2026/christmas-netherlands/en",
+    lang: "en",
+    date: "2026-12-24",
+    segments: [{ type: "paragraph", text: "Sample narration" }],
+  };
+  const assets = { fetch: () => Response.json([edition]) };
+  function binding(env) {
+    return {
+      getByName(name) {
+        if (!stores.has(name)) {
+          const db = new DatabaseSync(":memory:");
+          const store = new ReadCounts(
+            {
+              storage: {
+                sql: {
+                  exec(sql, ...params) {
+                    const rows = db.prepare(sql).all(...params);
+                    return { toArray: () => rows };
+                  },
+                },
+              },
+            },
+            env,
+          );
+          stores.set(name, { db, store });
+        }
+        const { store } = stores.get(name);
+        return { fetch: (url, opts) => store.fetch(new Request(url, opts)) };
+      },
+    };
+  }
+  for (const preview of [false, true]) {
+    const origin = preview
+      ? "https://develop-geosgraph.arungeothomas-144.workers.dev"
+      : "https://geosgraph.org";
+    const env = {
+      GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com",
+      CHIRP_MONTHLY_LIMIT: "900000",
+      GOOGLE_TTS_SERVICE_ACCOUNT: "test",
+      IS_PREVIEW: preview ? "1" : "0",
+      ASSETS: assets,
+    };
+    env.READS = binding(env);
+    const token = Buffer.from(
+      crypto.getRandomValues(new Uint8Array(32)),
+    ).toString("base64url");
+    const cookie = `__Host-geosgraph-admin=${token}`;
+    const call = (path, body = {}, from = origin, value = cookie) =>
+      worker.fetch(
+        new Request(origin + path, {
+          method: "POST",
+          headers: {
+            Origin: from,
+            Cookie: value,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+        env,
+      );
+    assert.equal((await call("/api/admin-session?action=login")).status, 401);
+    assert.equal((await call("/api/stats")).status, 401);
+    // Simulate the private session creation step after Google verification.
+    const name = preview ? "preview-admin-sessions" : "admin-sessions";
+    assert.equal(
+      (
+        await env.READS.getByName(name).fetch(
+          "https://internal/admin-session",
+          {
+            method: "POST",
+            body: JSON.stringify({ action: "create", token, origin }),
+          },
+        )
+      ).status,
+      204,
+    );
+    const row = stores
+      .get(name)
+      .db.prepare("SELECT * FROM admin_sessions")
+      .get();
+    assert.notEqual(row.digest, token);
+    assert.equal((await call("/api/stats")).status, 200);
+    assert.equal(
+      (await call("/api/stats", {}, "https://other.example")).status,
+      403,
+    );
+    assert.equal(
+      (await call("/api/stats", {}, origin, `${cookie}x`)).status,
+      401,
+    );
+    const audio = (action, data) =>
+      call(
+        `/api/audio?action=${action}&path=${encodeURIComponent(edition.path)}`,
+        data,
+      );
+    const usage = await (await audio("usage")).json();
+    assert.equal(usage.limit, 900000);
+    const status = await (await audio("status")).json();
+    assert.equal(status.configured, true);
+    const voice = "en-Kokoro-v1-q8-af_heart";
+    const start = await audio("local-start", { voice });
+    assert.equal(start.status, 200, await start.clone().text());
+    assert.equal((await start.json()).voice, voice);
+    assert.equal(
+      (await audio("start", { voice: "en-US-Chirp3-HD-Charon" })).status,
+      200,
+    );
+    // Check an expired session and then revoke a valid one.
+    stores.get(name).db.prepare("UPDATE admin_sessions SET expires=0").run();
+    assert.equal((await call("/api/stats")).status, 401);
+    stores
+      .get(name)
+      .db.prepare("UPDATE admin_sessions SET expires=?")
+      .run(Math.floor(Date.now() / 1000) + 60);
+    assert.equal((await call("/api/stats")).status, 200);
+    const logout = await call("/api/admin-session?action=logout");
+    assert.equal(logout.status, 204);
+    assert.match(
+      logout.headers.get("set-cookie"),
+      /Max-Age=0; Path=\/; Secure; HttpOnly; SameSite=Strict/,
+    );
+    assert.equal((await call("/api/stats")).status, 401);
+  }
+  for (const { db } of stores.values()) db.close();
+});

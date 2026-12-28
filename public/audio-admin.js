@@ -1,4 +1,4 @@
-window.setupAudioAdmin = (credential) => {
+window.setupAudioAdmin = () => {
   const $ = (selector) => document.querySelector(selector);
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   const story = $("#audio-story");
@@ -11,8 +11,6 @@ window.setupAudioAdmin = (credential) => {
   let loading = false;
   const cloudVoice = $("#cloud-voice");
   const localVoice = "en-Kokoro-v1-q8-af_heart";
-  const canLocal =
-    location.hostname === "develop-geosgraph.arungeothomas-144.workers.dev";
   const isLocal = () => cloudVoice.value === localVoice;
   let speechWorker;
   let cancelLocalClip;
@@ -372,12 +370,11 @@ window.setupAudioAdmin = (credential) => {
       e.data?.type !== "geosgraph-audio-preview-ready"
     )
       return;
-    // The credential stays in memory and is sent only to our same-origin reader.
+    // The same-origin preview uses the server-validated admin session cookie.
     e.source.postMessage(
       {
         type: "geosgraph-audio-preview-config",
         mode: previewSource.value,
-        ...(previewSource.value === "draft" ? { credential } : {}),
       },
       location.origin,
     );
@@ -391,7 +388,6 @@ window.setupAudioAdmin = (credential) => {
       cache: "no-store",
       signal: action === "generate" ? undefined : AbortSignal.timeout(90000),
       headers: {
-        Authorization: `Bearer ${credential}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(data),
@@ -439,7 +435,7 @@ window.setupAudioAdmin = (credential) => {
       usage = result;
       $("#usage-limit").textContent =
         result.limit === 0
-          ? "Generation disabled here. Use Advanced to import a recording."
+          ? "Google generation is disabled by the monthly limit. Local English audio remains available."
           : Number.isSafeInteger(result.limit)
             ? `Generation limit: ${count(result.available)} of ${count(result.limit)} characters available this UTC month.`
             : "";
@@ -571,7 +567,6 @@ window.setupAudioAdmin = (credential) => {
           AbortSignal.timeout(90000),
         ]),
         headers: {
-          Authorization: `Bearer ${credential}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ version: draft.version, index: selected.index }),
@@ -709,23 +704,21 @@ window.setupAudioAdmin = (credential) => {
     const overLimit =
       !isLocal() && !!usage && !!quote && quote.newCharacters > usage.available;
     const local = isLocal();
-    const locked = local ? !canLocal : usage?.limit === 0;
-    $("#model-status").hidden = !local || !canLocal;
+    const locked = !local && usage?.limit === 0;
+    $("#model-status").hidden = !local;
     if (local && !speechWorker && !running)
       $("#model-status").textContent =
         "Runs on this device. First use downloads about 92 MB of model data plus runtime from geosgraph.";
     pauseLocal.hidden = !local || !running;
     pauseLocal.disabled = pauseRequested;
     $("#generation-hint").textContent = locked
-      ? "Import a package under Advanced, then preview and publish the draft here."
+      ? "Google generation is disabled by the monthly limit."
       : "Only changed text needs new audio. Changing the voice regenerates every clip.";
-    $("#pronunciations").hidden = !canLocal && locked;
     testGoogle.closest("article").hidden = locked || local;
     $("#audio-advanced summary span").textContent = locked
       ? "Transfer narration"
       : "Transfer, pronunciation and diagnostics";
-    $("#usage dl").hidden = !canLocal && locked;
-    $("#usage-meter").hidden = (!canLocal && locked) || !usage;
+    $("#usage-meter").hidden = !usage;
     testGoogle.disabled =
       local || locked || loading || running || testing || !loaded;
     updateTransfer();
@@ -839,14 +832,13 @@ window.setupAudioAdmin = (credential) => {
       else if (quote.unchanged)
         cloudNotice.textContent = "Published audio is up to date.";
       else
-        cloudNotice.textContent =
-          isLocal() && canLocal
-            ? "Ready to generate locally."
-            : usage?.limit === 0
-              ? ""
-              : configured
-                ? "Ready to generate a draft."
-                : "Cloud generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret.";
+        cloudNotice.textContent = isLocal()
+          ? "Ready to generate locally."
+          : usage?.limit === 0
+            ? ""
+            : configured
+              ? "Ready to generate a draft."
+              : "Google generation requires the GOOGLE_TTS_SERVICE_ACCOUNT secret for this environment.";
     } catch (e) {
       if (id === quoteRequest) {
         quoteFailed = true;
@@ -1107,7 +1099,7 @@ window.setupAudioAdmin = (credential) => {
       cloudVoice.prepend(
         new Option("Kokoro · Heart (local, free)", localVoice),
       );
-      cloudVoice.value = canLocal ? localVoice : cloudVoice.options[1].value;
+      cloudVoice.value = localVoice;
     }
     const counts = edition.segments.reduce((out, segment) => {
       out[segment.type] = (out[segment.type] || 0) + 1;

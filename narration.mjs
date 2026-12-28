@@ -78,7 +78,7 @@ function failure(message) {
 function credential(env) {
   if (!env?.GOOGLE_TTS_SERVICE_ACCOUNT)
     throw failure(
-      "Google credential missing. Add GOOGLE_TTS_SERVICE_ACCOUNT to this preview as a Secret.",
+      "Google credential missing. Add GOOGLE_TTS_SERVICE_ACCOUNT to this environment as a Secret.",
     );
   let key;
   try {
@@ -832,8 +832,7 @@ export class NarrationStore {
         if (!generationLimit(this.env) && quote.newCharacters > 0)
           return json(
             {
-              error:
-                "Generation is disabled here. Import a recording from develop.",
+              error: "Google generation is disabled by the monthly limit.",
             },
             403,
           );
@@ -841,7 +840,7 @@ export class NarrationStore {
           return json(
             {
               error:
-                "Configure the Google TTS credential on this preview first.",
+                "Configure the Google TTS credential in this environment first.",
             },
             503,
           );

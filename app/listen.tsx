@@ -18,7 +18,6 @@ import { isAdminAudioPreview } from "./admin-audio-preview";
 
 type Preview = {
   mode: "local" | "published" | "draft";
-  credential?: string;
   voiceURI?: string;
 };
 type Manifest = {
@@ -173,14 +172,11 @@ export function Listen({
         event.origin !== location.origin ||
         event.source !== window.parent ||
         event.data?.type !== "geosgraph-audio-preview-config" ||
-        !["local", "draft", "published"].includes(event.data.mode) ||
-        (event.data.mode === "draft" &&
-          typeof event.data.credential !== "string")
+        !["local", "draft", "published"].includes(event.data.mode)
       )
         return;
       setPreview({
         mode: event.data.mode,
-        credential: event.data.credential,
         voiceURI: event.data.voiceURI,
       });
     }
@@ -283,7 +279,6 @@ export function Listen({
       method: "POST",
       cache: "no-store",
       headers: {
-        Authorization: `Bearer ${preview?.credential}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(data),

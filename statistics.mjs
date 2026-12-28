@@ -17,6 +17,50 @@ const headers = {
 };
 const cookieName = "__Host-geosgraph-reads";
 const lifetime = 180 * 86400;
+const sessionCookie = "__Host-geosgraph-admin";
+const sessionLifetime = 7 * 86400;
+const sessionValue = /^[A-Za-z0-9_-]{43}$/;
+function cookie(request, name) {
+  return request.headers
+    .get("Cookie")
+    ?.split(";")
+    .map((v) => v.trim())
+    .find((v) => v.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+}
+function sessionHeader(token, age) {
+  return `${sessionCookie}=${token}; Max-Age=${age}; Path=/; Secure; HttpOnly; SameSite=Strict`;
+}
+async function sessionDigest(token) {
+  return base64url.encode(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
+    ),
+  );
+}
+function sessions(env, preview) {
+  return env.READS.getByName(
+    preview ? "preview-admin-sessions" : "admin-sessions",
+  );
+}
+async function sessionRequest(env, preview, origin, action, token) {
+  return sessions(env, preview).fetch("https://internal/admin-session", {
+    method: "POST",
+    body: JSON.stringify({ action, origin, token }),
+  });
+}
+function bearer(request) {
+  return request.headers.get("Authorization")?.match(/^Bearer (\S+)$/)?.[1];
+}
+async function adminAuthorized(request, env, preview, origin) {
+  if (await authorized(bearer(request), env.GOOGLE_CLIENT_ID)) return true;
+  const token = cookie(request, sessionCookie);
+  return (
+    !!token &&
+    sessionValue.test(token) &&
+    (await sessionRequest(env, preview, origin, "check", token)).ok
+  );
+}
 const empty = (status) => new Response(null, { status, headers });
 
 export async function authorized(token, clientId, keySet = keys) {
@@ -83,6 +127,56 @@ export async function statsRoute(request, env) {
       },
     });
   }
+  if (url.pathname === "/api/admin-session") {
+    if (request.method !== "POST") return empty(405);
+    if (request.headers.get("Origin") !== origin) return empty(403);
+    const action = url.searchParams.get("action");
+    if (action === "login") {
+      if (!(await authorized(bearer(request), id))) return empty(401);
+      const old = cookie(request, sessionCookie);
+      if (old && sessionValue.test(old))
+        await sessionRequest(env, preview, origin, "revoke", old);
+      const token = base64url.encode(
+        crypto.getRandomValues(new Uint8Array(32)),
+      );
+      const created = await sessionRequest(
+        env,
+        preview,
+        origin,
+        "create",
+        token,
+      );
+      if (!created.ok) return empty(503);
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...headers,
+          "Set-Cookie": sessionHeader(token, sessionLifetime),
+        },
+      });
+    }
+    if (action === "logout") {
+      const token = cookie(request, sessionCookie);
+      if (token && sessionValue.test(token)) {
+        const revoked = await sessionRequest(
+          env,
+          preview,
+          origin,
+          "revoke",
+          token,
+        );
+        if (!revoked.ok) return empty(503);
+      }
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...headers,
+          "Set-Cookie": sessionHeader("", 0),
+        },
+      });
+    }
+    return empty(404);
+  }
   if (url.pathname === "/api/audio") {
     const path = url.searchParams.get("path");
     if (!/^\/\d{4}\/[a-z0-9-]+\/(ml|en)$/.test(path || "")) return empty(404);
@@ -95,38 +189,23 @@ export async function statsRoute(request, env) {
     } else {
       if (request.method !== "POST") return empty(405);
       if (request.headers.get("Origin") !== origin) return empty(403);
-      const token = request.headers
-        .get("Authorization")
-        ?.match(/^Bearer (\S+)$/)?.[1];
-      if (!(await authorized(token, id))) return empty(401);
+      if (!(await adminAuthorized(request, env, preview, origin)))
+        return empty(401);
       if (Number(request.headers.get("Content-Length")) > bodyLimit)
         return empty(413);
     }
-    const canLocal =
-      preview &&
-      url.hostname === "develop-geosgraph.arungeothomas-144.workers.dev";
-    const canGenerate = canLocal && generationLimit(env) > 0;
     if (
-      !canLocal &&
-      ["local-start", "local-clip", "save-pronunciations"].includes(action)
-    )
-      return empty(403);
-    if (
-      !canGenerate &&
+      !generationLimit(env) &&
       ["generate", "start", "test-connection"].includes(action)
     )
       return Response.json(
-        { error: "Generate audio on the develop preview and import it here." },
+        {
+          error:
+            "Google narration generation is disabled by the monthly limit.",
+        },
         { status: 403, headers },
       );
-    if (action === "usage") {
-      const result = await usageRequest(env);
-      if (canGenerate || !result.ok) return result;
-      return Response.json(
-        { ...(await result.json()), limit: 0, available: 0 },
-        { headers },
-      );
-    }
+    if (action === "usage") return usageRequest(env);
     let body = request.method === "POST" ? await request.text() : undefined;
     if (body && new TextEncoder().encode(body).length > bodyLimit)
       return empty(413);
@@ -213,10 +292,8 @@ export async function statsRoute(request, env) {
   const counts = () =>
     env.READS.getByName(preview ? "preview-articles" : "articles");
   if (url.pathname === "/api/stats") {
-    const token = request.headers
-      .get("Authorization")
-      ?.match(/^Bearer (\S+)$/)?.[1];
-    if (!(await authorized(token, id))) return empty(401);
+    if (!(await adminAuthorized(request, env, preview, origin)))
+      return empty(401);
     const mode = request.headers.get("X-Reading-Mode");
     if (mode && !["exclude", "count"].includes(mode)) return empty(400);
     if (mode) preferenceHeaders.set("X-Reading-Mode", mode);
@@ -314,7 +391,49 @@ export class ReadCounts {
     );
     return this.narrations;
   }
+  async adminSession(request) {
+    const { action, origin, token } = await request.json();
+    if (typeof origin !== "string" || !sessionValue.test(token || ""))
+      return empty(400);
+    const digest = await sessionDigest(token);
+    const now = Math.floor(Date.now() / 1000);
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS admin_sessions(digest TEXT PRIMARY KEY, origin TEXT NOT NULL, expires INTEGER NOT NULL)",
+    );
+    if (action === "create") {
+      this.sql.exec("DELETE FROM admin_sessions WHERE expires <= ?", now);
+      this.sql.exec(
+        "INSERT INTO admin_sessions VALUES(?,?,?)",
+        digest,
+        origin,
+        now + sessionLifetime,
+      );
+      return empty(204);
+    }
+    if (action === "revoke") {
+      this.sql.exec(
+        "DELETE FROM admin_sessions WHERE digest=? AND origin=?",
+        digest,
+        origin,
+      );
+      return empty(204);
+    }
+    if (action === "check") {
+      const [row] = this.sql
+        .exec(
+          "SELECT expires FROM admin_sessions WHERE digest=? AND origin=? AND expires>?",
+          digest,
+          origin,
+          now,
+        )
+        .toArray();
+      return empty(row ? 204 : 401);
+    }
+    return empty(400);
+  }
   async fetch(request) {
+    if (new URL(request.url).pathname === "/admin-session")
+      return this.adminSession(request);
     if (new URL(request.url).pathname === "/audio-usage")
       return audioUsage(
         this.sql,

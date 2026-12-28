@@ -25,9 +25,14 @@ export default {
       return Response.redirect(url.href, 308);
     }
     if (
-      ["/admin", "/admin/", "/api/stats", "/api/read", "/api/audio"].includes(
-        url.pathname,
-      )
+      [
+        "/admin",
+        "/admin/",
+        "/api/stats",
+        "/api/read",
+        "/api/audio",
+        "/api/admin-session",
+      ].includes(url.pathname)
     )
       return statsRoute(request, env);
     return env.ASSETS.fetch(request);
