@@ -20,8 +20,14 @@ The production Worker records daily UTC totals in a SQLite Durable Object.
 A visible visit counts once per page load, a read after 30 visible seconds
 and a finish after both a read and reaching 90% of the article body.
 Counts are estimates. Reloads and automated requests can affect them.
-When publishing another edition, add its canonical path to the validation
-in statistics.mjs. The report shows the most recent 30 days.
+Listening metrics count the first actual audio playback per page, cumulative
+active listening seconds (batched approximately every 30 seconds, with a final
+flush on pause or exit), and the first natural end of the last clip per page.
+A finish may follow playback resumed partway through an article. Seeking,
+buffering and pauses do not add listening time. Admin previews and the reading
+exclusion preference apply to listening events. The article catalog validates
+both English and Malayalam editions for all events. The report shows the most
+recent 30 days; older reading data is preserved, and listening starts at deployment.
 
 For /admin, create a Google Identity Services Web application with
 https://geosgraph.org as an authorized JavaScript origin. Set GOOGLE_CLIENT_ID
@@ -122,8 +128,8 @@ it. Draft clips are not public. The current published audio stays intact until
 the full new draft is published. Stored clips and manifests are isolated per
 Cloudflare Preview. List-price estimation assumes $30 per million characters
 before the free allowance. Check the provider's current quota and pricing.
-Run node --test narration.test.mjs statistics.test.mjs to test authorization,
-draft persistence and publication with simulated audio.
+Run node --test narration.test.mjs statistics.test.mjs listening-stats.test.mjs to test authorization,
+draft persistence, listening metrics and publication with simulated audio.
 
 ## Monthly Chirp 3 HD allowance
 

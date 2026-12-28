@@ -126,6 +126,29 @@
       story = $("#story");
     const buttons = Array.from(document.querySelectorAll(".cards button"));
     let metric = "views";
+    const metricLabels = {
+      views: "views",
+      reads: "reads",
+      finishes: "read finishes",
+      listens: "audio starts",
+      listening_seconds: "listening time",
+      listen_finishes: "audio finishes",
+    };
+    const emptyTotals = () =>
+      Object.fromEntries(Object.keys(metricLabels).map((key) => [key, 0]));
+    function format(key, value) {
+      if (key !== "listening_seconds") return value.toLocaleString();
+      const hours = Math.floor(value / 3600);
+      const minutes = Math.floor((value % 3600) / 60);
+      const seconds = value % 60;
+      return [
+        hours ? `${hours}h` : "",
+        minutes ? `${minutes}m` : "",
+        seconds || (!hours && !minutes) ? `${seconds}s` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
     function options(select, all, items) {
       const previous = select.value;
       const values = new Map(items);
@@ -189,27 +212,25 @@
           (!region.value || region.value === regionName(r)) &&
           (!story.value || story.value === r.path),
       );
-      const totals = { views: 0, reads: 0, finishes: 0 };
+      const totals = emptyTotals();
       const daily = new Map(days.map((d) => [d, 0])),
         places = new Map(),
         table = new Map();
       const regional = !!(country.value || region.value);
       for (const r of filtered) {
         const place = regional ? regionName(r) : countryName(r.country);
-        places.set(place, (places.get(place) || 0) + r[metric]);
-        daily.set(r.day, daily.get(r.day) + r[metric]);
+        places.set(place, (places.get(place) || 0) + (r[metric] ?? 0));
+        daily.set(r.day, daily.get(r.day) + (r[metric] ?? 0));
         const key = r.day + r.path;
         if (!table.has(key))
           table.set(key, {
             day: r.day,
             path: r.path,
-            views: 0,
-            reads: 0,
-            finishes: 0,
+            ...emptyTotals(),
           });
         for (const k of Object.keys(totals)) {
-          totals[k] += r[k];
-          table.get(key)[k] += r[k];
+          totals[k] += r[k] ?? 0;
+          table.get(key)[k] += r[k] ?? 0;
         }
       }
       $("#stats-status").textContent =
@@ -219,14 +240,13 @@
       for (const button of buttons) {
         const key = button.dataset.key;
         button.setAttribute("aria-pressed", String(metric === key));
-        button.querySelector("strong").textContent =
-          totals[key].toLocaleString();
+        button.querySelector("strong").textContent = format(key, totals[key]);
       }
       $("#empty").hidden = !!filtered.length;
       $(".charts").hidden = $("details").hidden = !filtered.length;
-      $("#metric").textContent = `Daily ${metric}`;
+      $("#metric").textContent = `Daily ${metricLabels[metric]}`;
       $("#group").textContent =
-        `${regional ? "Regions" : "Countries"} by ${metric}`;
+        `${regional ? "Regions" : "Countries"} by ${metricLabels[metric]}`;
       const trend = $("#trend"),
         point = $("#point");
       trend.replaceChildren();
@@ -234,7 +254,7 @@
       for (const [d, n] of daily) {
         const bar = document.createElement("button"),
           fill = document.createElement("span");
-        const label = `${short(d)} · ${n.toLocaleString()} ${metric}`;
+        const label = `${short(d)} · ${format(metric, n)}${metric === "listening_seconds" ? " listened" : ` ${metricLabels[metric]}`}`;
         bar.type = "button";
         bar.setAttribute("aria-label", label);
         bar.onclick =
@@ -253,7 +273,8 @@
         days.length > 1 ? short(days.at(-1)) : "";
       const list = $("#places");
       list.replaceChildren();
-      if (!totals[metric]) list.textContent = `No ${metric} in this selection.`;
+      if (!totals[metric])
+        list.textContent = `No ${metricLabels[metric]} in this selection.`;
       for (const [name, n] of [...places].sort((a, b) => b[1] - a[1])) {
         if (!n) continue;
         const row = document.createElement("div"),
@@ -263,7 +284,7 @@
         row.className = "rank";
         title.textContent = name;
         count.textContent =
-          n.toLocaleString() +
+          format(metric, n) +
           " (" +
           Math.round((n / totals[metric]) * 100) +
           "%)";
@@ -283,7 +304,7 @@
         caption.textContent = r.path;
         cell.append(caption);
         for (const key of Object.keys(totals))
-          row.insertCell().textContent = r[key].toLocaleString();
+          row.insertCell().textContent = format(key, r[key]);
       }
     }
     render();

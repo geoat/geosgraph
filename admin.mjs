@@ -72,7 +72,7 @@ button{color:inherit;min-height:42px}
 .charts{grid-template-columns:1.4fr 1fr;align-items:stretch;margin-bottom:24px}
 article{min-width:0;background:white;border:1px solid #dedcd5;border-radius:14px;padding:20px}
 .cards button{background:white;border-radius:12px;padding:16px 2px;font-size:15px;border-color:#dedcd5}
-.cards button[aria-pressed=true]{background:#f9eee6;border-color:#a54726}
+.stats-table{overflow-x:auto}.stats-table table{min-width:660px}.cards button[aria-pressed=true]{background:#f9eee6;border-color:#a54726}
 #trend{display:flex;align-items:stretch;height:175px;border-bottom:1px solid #dedcd5;background:repeating-linear-gradient(to top,#edece7 0 1px,transparent 1px 25%)}
 #trend button{display:flex;align-items:end;justify-content:center;flex:1;min-width:0;border:0;padding:0;border-radius:0}
 #trend span{background:#b55634;width:80%;max-width:44px;border-radius:4px 4px 0 0}
@@ -114,7 +114,10 @@ ${
 <div class="cards" role="group" aria-label="Choose a metric for both charts">
 <button type="button" data-key="views"><strong></strong>Views</button>
 <button type="button" data-key="reads"><strong></strong>Reads</button>
-<button type="button" data-key="finishes"><strong></strong>Finishes</button>
+<button type="button" data-key="finishes"><strong></strong>Read finishes</button>
+<button type="button" data-key="listens"><strong></strong>Audio starts</button>
+<button type="button" data-key="listening_seconds"><strong></strong>Listen time</button>
+<button type="button" data-key="listen_finishes"><strong></strong>Audio finishes</button>
 </div>
 <p id="empty" hidden>No activity for these filters.</p>
 <div class="charts">
@@ -122,9 +125,9 @@ ${
 <article><h2 id="group"></h2><div id="places"></div></article>
 </div>
 <details><summary>Daily breakdown</summary>
-<table><thead><tr><th>Day / article</th><th>Views</th><th>Reads</th><th>Finishes</th></tr></thead><tbody></tbody></table>
+<div class="stats-table"><table><thead><tr><th>Day / article</th><th>Views</th><th>Reads</th><th>Read finishes</th><th>Audio starts</th><th>Listen time</th><th>Audio finishes</th></tr></thead><tbody></tbody></table></div>
 </details>
-<footer>Dates use UTC. Locations are approximate. Unknown includes visits before location tracking began and visits without location data. A read means 30 visible seconds. A finish also requires reaching 90% of the article. Reloads count separately.</footer>
+<footer>Dates use UTC. Locations are approximate. Unknown includes visits before location tracking began and visits without location data. A read means 30 visible seconds. A finish also requires reaching 90% of the article. Audio starts and finishes count once per page; a finish means playback naturally reached the end (including after resuming). Listen time estimates active playback time, excluding pauses and buffering. Reloads count separately.</footer>
 </section>
 <section id="audio-panel" role="tabpanel" aria-labelledby="audio-tab" hidden>
 <article id="usage" aria-label="Monthly audio generation usage">
@@ -215,7 +218,7 @@ ${
 </section>
 </div>
 <script src="/audio-admin.js?v=23"></script>
-<script src="/reading-report.js?v=5"></script><script src="https://accounts.google.com/gsi/client" async></script>`
+<script src="/reading-report.js?v=6"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }
 </main></body></html>`;

@@ -310,11 +310,23 @@ export async function statsRoute(request, env) {
   )
     return empty(400);
   const data = await request.json().catch(() => null);
+  const reading = ["view", "read", "finish"].includes(data?.event);
+  const listening = ["listen-start", "listen-time", "listen-finish"].includes(
+    data?.event,
+  );
   if (
-    !["view", "read", "finish"].includes(data?.event) ||
-    data.path !== "/2026/christmas-netherlands/ml"
+    (!reading && !listening) ||
+    !/^\/\d{4}\/[a-z0-9-]+\/(ml|en)$/.test(data?.path || "") ||
+    (data.event === "listen-time" &&
+      (!Number.isInteger(data.seconds) ||
+        data.seconds < 1 ||
+        data.seconds > 300)) ||
+    (data.event !== "listen-time" && data.seconds !== undefined)
   )
     return empty(400);
+  const catalog = await getCatalog(env.ASSETS, origin);
+  if (!catalog) return empty(503);
+  if (!catalog.has(data.path)) return empty(400);
   // Only accept geography from Cloudflare, never from the browser.
   const cf = request.cf;
   const country =
@@ -329,6 +341,7 @@ export async function statsRoute(request, env) {
     body: JSON.stringify({
       path: data.path,
       event: data.event,
+      ...(data.event === "listen-time" ? { seconds: data.seconds } : {}),
       country,
       region,
     }),
@@ -347,6 +360,10 @@ export class ReadCounts {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS regional_totals(
       day TEXT, path TEXT, country TEXT, region TEXT,
       views INTEGER, reads INTEGER, finishes INTEGER,
+      PRIMARY KEY(day,path,country,region))`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS listening_totals(
+      day TEXT, path TEXT, country TEXT, region TEXT,
+      listens INTEGER, listening_seconds INTEGER, listen_finishes INTEGER,
       PRIMARY KEY(day,path,country,region))`);
   }
   signingKey() {
@@ -447,7 +464,23 @@ export class ReadCounts {
     const current = await this.preference(request.headers.get("X-Preference"));
     if (request.method === "POST") {
       if (current === "exclude") return empty(204);
-      const { path, event, country, region } = await request.json();
+      const { path, event, country, region, seconds } = await request.json();
+      if (["listen-start", "listen-time", "listen-finish"].includes(event)) {
+        this.sql.exec(
+          `INSERT INTO listening_totals VALUES(date('now'),?,?,?,?,?,?)
+          ON CONFLICT(day,path,country,region) DO UPDATE SET
+          listens=listens+excluded.listens,
+          listening_seconds=listening_seconds+excluded.listening_seconds,
+          listen_finishes=listen_finishes+excluded.listen_finishes`,
+          path,
+          country,
+          region,
+          Number(event === "listen-start"),
+          event === "listen-time" ? seconds : 0,
+          Number(event === "listen-finish"),
+        );
+        return empty(204);
+      }
       this.sql.exec(
         `INSERT INTO regional_totals VALUES(date('now'),?,?,?,?,?,?)
         ON CONFLICT(day,path,country,region) DO UPDATE SET views=views+excluded.views,
@@ -480,11 +513,21 @@ export class ReadCounts {
     return Response.json(
       this.sql
         .exec(
-          `SELECT day,path,'' AS country,'' AS region,views,reads,finishes
-           FROM totals WHERE day >= date('now','-29 days')
-           UNION ALL
-           SELECT day,path,country,region,views,reads,finishes
-           FROM regional_totals WHERE day >= date('now','-29 days')
+          `SELECT day,path,country,region,SUM(views) AS views,SUM(reads) AS reads,
+           SUM(finishes) AS finishes,SUM(listens) AS listens,
+           SUM(listening_seconds) AS listening_seconds,SUM(listen_finishes) AS listen_finishes
+           FROM (
+             SELECT day,path,'' AS country,'' AS region,views,reads,finishes,
+             0 AS listens,0 AS listening_seconds,0 AS listen_finishes
+             FROM totals WHERE day >= date('now','-29 days')
+             UNION ALL
+             SELECT day,path,country,region,views,reads,finishes,0,0,0
+             FROM regional_totals WHERE day >= date('now','-29 days')
+             UNION ALL
+             SELECT day,path,country,region,0,0,0,listens,listening_seconds,listen_finishes
+             FROM listening_totals WHERE day >= date('now','-29 days')
+           )
+           GROUP BY day,path,country,region
            ORDER BY day DESC,path,country,region`,
         )
         .toArray(),

@@ -47,6 +47,13 @@ test("private statistics and write-only counters", async () => {
     },
   });
   const env = {
+    ASSETS: {
+      fetch: () =>
+        Response.json([
+          { path: "/2026/christmas-netherlands/ml" },
+          { path: "/2026/christmas-netherlands/en" },
+        ]),
+    },
     READS: {
       getByName: () => ({
         fetch: (url, opts) => store.fetch(new Request(url, opts)),
@@ -55,8 +62,14 @@ test("private statistics and write-only counters", async () => {
   };
   const origin = "https://geosgraph.org";
   const path = "/2026/christmas-netherlands/ml";
-  const post = (url, event, from = origin, cf, cookie = "") => {
-    const body = JSON.stringify({ event, path, country: "US", region: "Fake" });
+  const post = (url, event, from = origin, cf, cookie = "", extra = {}) => {
+    const body = JSON.stringify({
+      event,
+      path,
+      country: "US",
+      region: "Fake",
+      ...extra,
+    });
     const req = new Request(origin + url, {
       method: "POST",
       body,
@@ -149,6 +162,48 @@ test("private statistics and write-only counters", async () => {
     assert.equal(res.headers.has("set-cookie"), false);
   }
   assert.equal(totals()["sum(views)"], before["sum(views)"] + 4);
+  const en = "/2026/christmas-netherlands/en";
+  const location = { country: "NL", region: "Utrecht" };
+  const listening = (event, extra = {}, preference = "") =>
+    post("/api/read", event, origin, location, preference, {
+      path: en,
+      ...extra,
+    });
+  assert.equal((await listening("listen-start")).status, 204);
+  assert.equal((await listening("listen-time", { seconds: 30 })).status, 204);
+  assert.equal((await listening("listen-time", { seconds: 45 })).status, 204);
+  assert.equal((await listening("listen-finish")).status, 204);
+  assert.equal((await listening("listen-start", {}, cookie)).status, 204);
+  assert.equal(
+    (await listening("listen-time", { seconds: 100 }, cookie)).status,
+    204,
+  );
+  assert.equal((await listening("listen-finish", {}, cookie)).status, 204);
+  for (const seconds of [0, -1, 0.1, 301, "30", null])
+    assert.equal((await listening("listen-time", { seconds })).status, 400);
+  assert.equal((await listening("listen-start", { seconds: 5 })).status, 400);
+  assert.equal(
+    (await listening("listen-time", { seconds: 10, path: "/2026/fake/en" }))
+      .status,
+    400,
+  );
+  assert.equal((await listening("view")).status, 204);
+  const combined = await (
+    await store.fetch(new Request("https://internal/report"))
+  ).json();
+  const audio = combined.find((r) => r.path === en);
+  assert.deepEqual(
+    [
+      audio.country,
+      audio.region,
+      audio.views,
+      audio.listens,
+      audio.listening_seconds,
+      audio.listen_finishes,
+    ],
+    ["NL", "Utrecht", 1, 1, 75, 1],
+  );
+  assert.equal(combined.find((r) => r.path === path).listens, 0);
   db.close();
 });
 
@@ -157,6 +212,9 @@ test("preview requests stay on the preview and cannot use production storage", a
   const prod = "https://geosgraph.org";
   const calls = [];
   const bindings = {
+    ASSETS: {
+      fetch: () => Response.json([{ path: "/2026/christmas-netherlands/ml" }]),
+    },
     GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com",
     READS: {
       getByName(name) {

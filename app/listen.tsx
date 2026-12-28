@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import { isAdminAudioPreview } from "./admin-audio-preview";
+import { articleListeningTracker } from "./listening-stats";
 
 type Preview = {
   mode: "local" | "published" | "draft";
@@ -157,6 +158,10 @@ export function Listen({
     ? durations.slice(0, index).reduce((n, d) => n + d, 0) + seconds
     : 0;
   const saveTime = useRef<(() => void) | null>(null);
+  const listenStats = useRef<ReturnType<typeof articleListeningTracker> | null>(
+    null,
+  );
+  const endListeningSample = useRef<(() => void) | null>(null);
   const warm = useRef<HTMLAudioElement | null>(null);
   const [speed, setSpeed] = useState(1);
   const [follow, setFollow] = useState(true);
@@ -222,9 +227,14 @@ export function Listen({
       window.speechSynthesis?.removeEventListener("voiceschanged", update);
   }, [open, lang, preview]);
   useEffect(() => {
+    if (!isAdminAudioPreview())
+      listenStats.current = articleListeningTracker(path);
     const cleanup = () => {
       saveTime.current?.();
       saveTime.current = null;
+      endListeningSample.current?.();
+      endListeningSample.current = null;
+      listenStats.current?.flush();
       warm.current = null;
       generation.current++;
       active.current = false;
@@ -240,7 +250,7 @@ export function Listen({
       window.removeEventListener("pagehide", cleanup);
       cleanup();
     };
-  }, [clearClip]);
+  }, [clearClip, path]);
   const manifestUrl = `/api/audio?${new URLSearchParams({ action: "manifest", path })}`;
   useEffect(() => {
     if (isAdminAudioPreview()) return;
@@ -393,7 +403,10 @@ export function Listen({
       if (!preview) localStorage.setItem(`audio-position:${path}`, String(i));
     } catch {}
   }
-  function stop() {
+  function stop(flushListening = true) {
+    endListeningSample.current?.();
+    endListeningSample.current = null;
+    if (flushListening) listenStats.current?.flush();
     saveTime.current?.();
     saveTime.current = null;
     if (audio.current) audio.current.ontimeupdate = null;
@@ -439,10 +452,11 @@ export function Listen({
     } catch {}
   }
   function playAt(i: number, at = 0) {
-    stop();
+    stop(false);
     offset.current = at;
     setSeconds(at);
     if (i < 0 || i >= segments.current.length) {
+      listenStats.current?.flush();
       position.current = 0;
       setIndex(0);
       for (const el of segments.current) el.classList.remove("reading-now");
@@ -472,6 +486,48 @@ export function Listen({
       a.onended = next;
       a.onerror = failed;
       const start = (src: string) => {
+        // Never collect metrics for the synchronized admin preview, including
+        // published audio or private drafts played there.
+        let stats = null;
+        if (!preview && !isAdminAudioPreview()) {
+          listenStats.current ??= articleListeningTracker(path);
+          stats = listenStats.current;
+        }
+        const valid = () => generation.current === run;
+        const sample = () => {
+          if (valid() && !a.seeking)
+            stats?.sample(a.currentTime, performance.now(), a.playbackRate);
+        };
+        const interrupt = () => {
+          if (valid() && !a.seeking)
+            stats?.interrupt(a.currentTime, performance.now(), a.playbackRate);
+          else stats?.reset();
+        };
+        endListeningSample.current = interrupt;
+        a.onplaying = () => {
+          if (valid() && !a.paused)
+            stats?.playing(a.currentTime, performance.now(), a.playbackRate);
+        };
+        a.onwaiting = interrupt;
+        a.onseeking = () => stats?.reset();
+        a.onseeked = () => {
+          if (valid() && !a.paused && a.readyState >= 3)
+            stats?.playing(a.currentTime, performance.now(), a.playbackRate);
+        };
+        a.onratechange = sample;
+        a.onpause = () => {
+          if (valid() && a.paused) {
+            interrupt();
+            // Pause at the end of a clip is a normal transition.
+            if (!a.ended) stats?.flush();
+          }
+        };
+        a.onended = () => {
+          if (!valid()) return;
+          interrupt();
+          if (i === manifest.segments.length - 1) stats?.finish();
+          next();
+        };
         a.src = src;
         a.playbackRate = speedRef.current;
         if (at > 0) a.currentTime = at;
@@ -494,6 +550,7 @@ export function Listen({
         saveTime.current = remember;
         a.ontimeupdate = () => {
           if (generation.current !== run) return;
+          sample();
           setSeconds(a.currentTime);
           if (Math.floor(a.currentTime) !== last) {
             last = Math.floor(a.currentTime);
@@ -545,6 +602,8 @@ export function Listen({
         stop();
       } else if (manifest && audio.current) {
         saveTime.current?.();
+        endListeningSample.current?.();
+        listenStats.current?.flush();
         audio.current.pause();
         setPlaying(false);
       } else if (utterance.current) {
