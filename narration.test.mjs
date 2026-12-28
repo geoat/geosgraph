@@ -21,11 +21,16 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
   audio.set([0xff, 0xfb, 0x90, 0]);
   let calls = 0;
   let invalidAudio = false;
+  let synthesisGate;
   const store = new NarrationStore(
     sql,
     { GOOGLE_TTS_SERVICE_ACCOUNT: "test" },
     async () => {
       calls++;
+      if (synthesisGate) {
+        synthesisGate.started();
+        await synthesisGate.wait;
+      }
       return invalidAudio ? btoa("invalid") : audio.toString("base64");
     },
   );
@@ -102,7 +107,31 @@ test("drafts resume, publish only when complete and serve synchronized clips", a
     (await route("preview-clip", null, `&version=${version}&index=0`)).status,
     404,
   );
-  await route("generate", { version, edition, index: 1 });
+  // Read-only clip playback and status refresh must remain available during
+  // a pending synthesis request, without permitting concurrent mutations.
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  synthesisGate = { started: started.resolve, wait: gate.promise };
+  const inflight = route("generate", { version, edition, index: 1 });
+  await started.promise;
+  try {
+    const status = await (await route("status", {})).json();
+    assert.deepEqual(status.draft.readyIndices, [0]);
+    const savedClip = await route("preview-clip", { version, index: 0 });
+    assert.equal(savedClip.status, 200);
+    assert.deepEqual(Buffer.from(await savedClip.arrayBuffer()), audio);
+    assert.equal(
+      (await route("preview-clip", { version, index: 1 })).status,
+      404,
+    );
+    assert.equal((await route("publish", { version, edition })).status, 409);
+  } finally {
+    gate.resolve();
+    synthesisGate = null;
+  }
+  assert.equal((await inflight).status, 200);
+  const updatedStatus = await (await route("status", {})).json();
+  assert.deepEqual(updatedStatus.draft.readyIndices.sort(), [0, 1]);
   const preview = await (await route("preview-manifest", {})).json();
   assert.deepEqual(preview.segments, ["Heading", "Original"]);
   assert.deepEqual(preview.readyIndices, [0, 1]);

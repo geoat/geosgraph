@@ -160,6 +160,9 @@ ${
 <details id="clip-regeneration" hidden>
 <summary>Regenerate a single clip</summary>
 <label>Saved draft clip<select id="regenerate-clip-select"></select></label>
+<div class="audio-actions"><button type="button" id="refresh-clips" disabled>Refresh clips</button></div>
+<small id="clip-list-count"></small>
+<small id="clip-refresh-notice" role="status"></small>
 <small id="regenerate-clip-text" lang="en"></small>
 <small id="regenerate-clip-cost"></small>
 <div class="audio-actions"><button type="button" id="listen-clip" disabled>Listen to saved clip</button><button type="button" id="regenerate-clip" disabled>Regenerate selected clip</button></div>
@@ -211,7 +214,7 @@ ${
 </details>
 </section>
 </div>
-<script src="/audio-admin.js?v=21"></script>
+<script src="/audio-admin.js?v=22"></script>
 <script src="/reading-report.js?v=4"></script><script src="https://accounts.google.com/gsi/client" async></script>`
     : ""
 }

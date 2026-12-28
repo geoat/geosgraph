@@ -521,6 +521,9 @@ window.setupAudioAdmin = (credential) => {
   const regenButton = $("#regenerate-clip");
   const regenNotice = $("#regenerate-clip-notice");
   const listenClip = $("#listen-clip");
+  const refreshClips = $("#refresh-clips");
+  const clipRefreshNotice = $("#clip-refresh-notice");
+  let refreshingClips = false;
   const clipPlayer = $("#saved-clip-player");
   const clipNotice = $("#saved-clip-notice");
   let clipRequest = null;
@@ -603,6 +606,36 @@ window.setupAudioAdmin = (credential) => {
       }
     }
   };
+  refreshClips.onclick = async () => {
+    if (!draft || refreshClips.disabled) return;
+    const currentDraft = draft;
+    const path = story.value;
+    refreshingClips = true;
+    clipRefreshNotice.textContent = "Refreshing saved clips…";
+    updateGeneration();
+    try {
+      const status = await api("status");
+      if (draft !== currentDraft || story.value !== path) return;
+      if (status.draft?.version !== currentDraft.version)
+        throw Error(
+          "The draft changed. Reload the page to see the latest audio.",
+        );
+      // Saved clips are only added or overwritten within a draft version.
+      // Merge rather than overwrite so a concurrent generation response is not lost.
+      draft.readyIndices = Array.from(
+        new Set([...draft.readyIndices, ...status.draft.readyIndices]),
+      );
+      draft.generated = Math.max(draft.generated, draft.readyIndices.length);
+      clipRefreshNotice.textContent = "Saved clips refreshed.";
+    } catch (error) {
+      if (draft === currentDraft && story.value === path)
+        clipRefreshNotice.textContent = error.message;
+    } finally {
+      refreshingClips = false;
+      updateGeneration();
+    }
+  };
+
   function selectedClip() {
     const index = Number(regenSelect.value);
     return regenSelect.value !== "" && draft?.readyIndices?.includes(index)
@@ -628,7 +661,10 @@ window.setupAudioAdmin = (credential) => {
           );
         }),
       );
-      if (ready.includes(Number(previouslySelected)))
+      if (
+        previouslySelected !== "" &&
+        ready.includes(Number(previouslySelected))
+      )
         regenSelect.value = previouslySelected;
     }
     const selected = selectedClip();
@@ -641,9 +677,14 @@ window.setupAudioAdmin = (credential) => {
       : isLocal()
         ? "No Google characters · $0.00 synthesis cost"
         : `${count(characters)} Google characters · $${(characters * 0.00003).toFixed(2)} estimated cost before free allowance`;
-    regenSelect.disabled = running || loading || testing || dirty;
-    const canListen =
-      available && selected && !running && !loading && !testing && !dirty;
+    $("#clip-list-count").textContent = available
+      ? `${ready.length} of ${draft.segments.length} clips available to listen`
+      : "";
+    const canInspect = available && !loading && !testing && !dirty;
+    regenSelect.disabled = !canInspect || !ready.length;
+    refreshClips.disabled = !canInspect || refreshingClips;
+    if (!available && !refreshingClips) clipRefreshNotice.textContent = "";
+    const canListen = canInspect && selected;
     if (
       clipKey &&
       (!canListen || clipKey !== `${draft.version}:${selected.index}`)
@@ -717,7 +758,7 @@ window.setupAudioAdmin = (credential) => {
     const complete = matches && draft.generated === draft.segments.length;
     updateClipRegeneration(
       !locked &&
-        draft?.generated > 0 &&
+        !!draft &&
         draft.voice === cloudVoice.value &&
         !draft.importedFrom &&
         (matches || (running && !quote)),
@@ -881,7 +922,10 @@ window.setupAudioAdmin = (credential) => {
     updateGeneration();
     try {
       const result = await generateClip(selected.index, true);
-      draft.generated = result.generated;
+      // If the administrator listened to the old clip while replacing it,
+      // discard that playback only when the replacement has been saved.
+      if (clipKey === `${draft.version}:${selected.index}`) clearClipPlayback();
+      draft.generated = Math.max(draft.generated, result.generated);
       await Promise.all([loadQuote(), refreshUsage()]);
       regenerateFinished(
         `Clip ${selected.index + 1} regenerated. Listen to the saved clip to check it.`,
@@ -908,16 +952,19 @@ window.setupAudioAdmin = (credential) => {
     running = true;
     updateGeneration();
     try {
-      const ready = new Set(draft.readyIndices || []);
       for (let i = 0; i < draft.segments.length; i++) {
-        if (ready.has(i)) continue;
+        if (draft.readyIndices.includes(i)) continue;
         cloudNotice.textContent = `Generating clip ${i + 1} of ${draft.segments.length}…`;
         if (pauseRequested) break;
         const result = await generateClip(i);
-        draft.generated = result.generated;
+        // Preserve clips discovered by a read-only refresh during synthesis.
+        draft.readyIndices = Array.from(new Set([...draft.readyIndices, i]));
+        draft.generated = Math.max(
+          draft.generated,
+          result.generated,
+          draft.readyIndices.length,
+        );
         if (!isLocal()) void refreshUsage();
-        ready.add(i);
-        draft.readyIndices = Array.from(ready);
         updateGeneration();
       }
       await Promise.all([loadQuote(), refreshUsage()]);
@@ -959,6 +1006,8 @@ window.setupAudioAdmin = (credential) => {
         await loadQuote();
         return;
       }
+      clearClipPlayback();
+      clipRefreshNotice.textContent = "";
       draft = data;
       regenSelect.replaceChildren();
       regenNotice.textContent = "";
@@ -1037,6 +1086,7 @@ window.setupAudioAdmin = (credential) => {
     displayRules([]);
     ++quoteRequest;
     draft = null;
+    clipRefreshNotice.textContent = "";
     regenNotice.textContent = "";
     regenSelect.replaceChildren();
     showPublished(null);
